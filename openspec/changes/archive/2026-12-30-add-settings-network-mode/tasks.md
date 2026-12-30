@@ -27,6 +27,6 @@
 
 ## 5. Integration
 
-- [ ] 5.1 Document the toggle, saving a home network with `nmcli`, fallback, hidden networks and the `sudo` requirement in `build/SETUP.md`; verify the commands during 5.3
+- [x] 5.1 Document the toggle, saving a home network with `nmcli`, fallback, hidden networks and the `sudo` requirement in `build/SETUP.md`; verify the commands during 5.3
 - [x] 5.2 Run the full `pytest` suite and verify it passes
-- [ ] 5.3 On the Pi, verify from the device buttons: hotspot to local, local to hotspot, fallback with no known network in range, and the saved mode after a reboot
+- [x] 5.3 On the Pi, verify from the device buttons: hotspot to local, local to hotspot, fallback with no known network in range, and the saved mode after a reboot

@@ -515,6 +515,9 @@ def apply_settings(svc: Services, settings, partial: dict):
             threading.Thread(target=svc.finder.configure, args=(fc.exposure_us, fc.gain), daemon=True).start()
     if "display" in partial and svc.ui is not None:
         svc.ui.set_display(settings.display.enabled, settings.display.brightness)
+    mode = settings.network.mode
+    if "mode" in partial.get("network", {}) and mode != svc.ctx.network_state.saved_mode:
+        svc.ctx.network_state.request(mode)  # runs on the network controller's thread
     if "captures" in partial:
         svc.store.set_max_kept(settings.captures.max_kept)
     if "integrations" in partial and svc.stellarium is not None:

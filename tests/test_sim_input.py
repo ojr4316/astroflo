@@ -81,7 +81,8 @@ def test_display_buttons_delegate_to_display():
 
 
 # ---------- navigating the real screens ----------
-MENU_ITEMS = [ScreenState.FOCUS, ScreenState.ALIGNMENT, ScreenState.TARGET_LIST, ScreenState.NAVIGATE, ScreenState.IMAGING]
+MENU_ITEMS = [ScreenState.FOCUS, ScreenState.ALIGNMENT, ScreenState.TARGET_LIST, ScreenState.NAVIGATE, ScreenState.IMAGING,
+              ScreenState.SETTINGS]
 
 
 @pytest.mark.parametrize("index,screen", list(enumerate(MENU_ITEMS)))
@@ -92,7 +93,7 @@ def test_main_menu_items_and_back(sim_ui, index, screen):
 
 
 def test_menu_wraps_upward(sim_ui):
-    assert go(sim_ui, "R A") == ScreenState.IMAGING
+    assert go(sim_ui, "R A") == ScreenState.SETTINGS
 
 
 def test_info_screen(sim_ui):
@@ -116,8 +117,16 @@ def test_alignment_select_saves_offset(sim_ui, isolated_files):
     assert (isolated_files / "offset.npy").exists()
 
 
+def test_settings_wifi_toggle(sim_ui):
+    assert go(sim_ui, "R A") == ScreenState.SETTINGS
+    go(sim_ui, "A")  # the Wi-Fi control is preselected
+    assert sim_ui.context.network_state.saved_mode == "hotspot" and sim_ui.context.network_state.switching
+    assert go(sim_ui, "B") == ScreenState.MAIN_MENU
+    assert sim_ui.context.network_state.switching
+
+
 def test_imaging_auto_toggle(sim_ui):
-    assert go(sim_ui, "R A") == ScreenState.IMAGING
+    assert go(sim_ui, "R R A") == ScreenState.IMAGING
     screen = sim_ui.current_screen()
     before = sim_ui.context.imaging_state.auto_enabled
     screen.selected = type(screen).AUTO

@@ -8,7 +8,7 @@ class MainMenu(Screen):
     def __init__(self, ui_state, screen_input):
         super().__init__(ui_state, screen_input)
         self.title = "~astroflo"
-        self.options = ["Focus", "Alignment", "Target Select", "Navigate", "Imaging"]
+        self.options = ["Focus", "Alignment", "Target Select", "Navigate", "Imaging", "Settings"]
         self.selected_y = 0
         self.max_y = len(self.options) - 1
 
@@ -26,6 +26,7 @@ class MainMenu(Screen):
             case 2: self.ui_state.change_screen(ScreenState.TARGET_LIST)
             case 3: self.ui_state.change_screen(ScreenState.NAVIGATE)
             case 4: self.ui_state.change_screen(ScreenState.IMAGING)
+            case 5: self.ui_state.change_screen(ScreenState.SETTINGS)
 
     def alt_select(self):
         self.ui_state.change_screen(ScreenState.INFO)

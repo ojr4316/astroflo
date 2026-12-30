@@ -17,7 +17,7 @@
 
 **1. `network/` package with a backend interface and a controller.**
 - `NetworkBackend`: `unavailable_reason()`, `status()`, `start_hotspot()`, `join_local(deadline)`. `status()` returns the actual mode (`hotspot`/`local`/none), name and address; failures raise `NetworkError(message)`.
-- `NmcliNetwork` (real) and `FakeNetwork` (in memory, with a switch to make local fail).
+- `NmcliNetwork` (real) and `FakeNetwork` (in memory; `runtime.fake_local_network: false` makes local fail).
 - `NetworkController` runs on its own thread and owns fallback, startup behaviour and persistence, so both backends share that logic.
 - Alternative: call `nmcli` from the screen. Rejected because it blocks the input thread for up to a minute.
 

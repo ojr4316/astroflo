@@ -1,7 +1,7 @@
 """ Runtime profile resolution and the hardware backend registry.
 
 Profiles: `pi` (real hardware) and `sim` (simulated hardware, any OS). Each component
-(finder camera, imaging camera, solver, display, input) can override the profile
+(finder camera, imaging camera, solver, display, input, network) can override the profile
 default. Hardware modules are only imported by their factory, so nothing Pi-specific
 is imported unless that backend is selected.
 """
@@ -18,8 +18,10 @@ CEDAR_PATH_ENV = "ASTROFLO_CEDAR_PATH"
 SNAPSHOT_DIR_ENV = "ASTROFLO_SNAPSHOT_DIR"
 
 PROFILE_DEFAULTS = {
-    "pi": {"finder_camera": "rpi", "imaging_camera": "sv105", "solver": "cedar", "display": "tft", "input": "gpio"},
-    "sim": {"finder_camera": "images", "imaging_camera": "fake", "solver": "fake", "display": "virtual", "input": "sim"},
+    "pi": {"finder_camera": "rpi", "imaging_camera": "sv105", "solver": "cedar", "display": "tft", "input": "gpio",
+           "network": "nmcli"},
+    "sim": {"finder_camera": "images", "imaging_camera": "fake", "solver": "fake", "display": "virtual", "input": "sim",
+            "network": "fake"},
 }
 COMPONENTS = tuple(PROFILE_DEFAULTS["pi"].keys())
 
@@ -152,6 +154,16 @@ def _sim_input(ctx, settings, **_):
     return SimInput()
 
 
+def _nmcli_network(ctx, settings, **_):
+    from network.nmcli import NmcliNetwork
+    return NmcliNetwork()
+
+
+def _fake_network(ctx, settings, **_):
+    from network.fake import FakeNetwork
+    return FakeNetwork(local_available=settings.runtime.fake_local_network, delay_s=1.0)
+
+
 @dataclass
 class Backend:
     factory: Callable[..., Any]
@@ -171,6 +183,9 @@ REGISTRY: Dict[str, Dict[str, Backend]] = {
                 "virtual": Backend(_virtual)},
     "input": {"gpio": Backend(_gpio_input, _gpio_check),
               "sim": Backend(_sim_input)},
+    # A missing nmcli is reported on the Settings screen instead of stopping startup
+    "network": {"nmcli": Backend(_nmcli_network, _linux_only),
+                "fake": Backend(_fake_network)},
 }
 
 

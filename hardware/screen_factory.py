@@ -7,6 +7,7 @@ from hardware.screens.alignment import AlignmentScreen
 from hardware.screens.target_list import TargetList
 from hardware.screens.target_select import TargetSelect
 from hardware.screens.imaging import ImagingScreen
+from hardware.screens.settings import SettingsScreen
 
 from hardware.state import UIState, ScreenState
 from observation_context import ObservationContext
@@ -26,4 +27,5 @@ class ScreenFactory:
             ScreenState.TARGET_LIST: TargetList(ui_state, screen_input, ctx.environment, ctx.target_state),
             ScreenState.TARGET_SELECT: TargetSelect(ui_state, screen_input, ctx.environment, starfield.catalog, ctx.target_state),
             ScreenState.IMAGING: ImagingScreen(ui_state, screen_input, ctx.imaging_state, ctx.target_state),
+            ScreenState.SETTINGS: SettingsScreen(ui_state, screen_input, ctx.network_state),
         }

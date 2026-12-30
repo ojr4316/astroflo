@@ -99,6 +99,7 @@ def test_component_override_keeps_other_defaults(monkeypatch):
     ("display", "tft", "display backend 'tft'"),
     ("solver", "cedar", "solver backend 'cedar'"),
     ("imaging_camera", "sv105", "imaging_camera backend 'sv105'"),
+    ("network", "nmcli", "network backend 'nmcli'"),
 ])
 def test_unavailable_backend_fails_loudly_off_linux(monkeypatch, component, name, needle):
     monkeypatch.setattr(platform_info.sys, "platform", "win32")
@@ -135,10 +136,10 @@ def test_sim_backends_build_without_hardware_modules():
     s = settings(profile="sim")
     ctx = ObservationContext()
     chosen = backends.resolve_backends(s)
-    built = {c: backends.build(c, chosen[c], ctx, s) for c in ("finder_camera", "imaging_camera", "solver", "display")}
+    built = {c: backends.build(c, chosen[c], ctx, s) for c in ("finder_camera", "imaging_camera", "solver", "display", "network")}
     built["input"] = backends.build("input", chosen["input"], ctx, s, display=built["display"])
     assert {type(v).__name__ for v in built.values()} == {"ImageFolderCamera", "FakeImagingCamera", "FakeSolver",
-                                                          "VirtualDisplay", "SimInput"}
+                                                          "VirtualDisplay", "SimInput", "FakeNetwork"}
     import sys
     assert not {"board", "digitalio", "picamera2"} & set(sys.modules)
 
@@ -151,6 +152,14 @@ def test_main_rejects_unavailable_backend(monkeypatch, capsys, isolated_files):
     monkeypatch.setattr(platform_info.sys, "platform", "darwin")
     assert main.main(["--profile", "sim", "--settings", str(path), "--no-web", "--duration", "0"]) == 2
     assert "solver backend 'cedar' is not available" in capsys.readouterr().err
+
+
+def test_missing_nmcli_does_not_stop_startup(monkeypatch):
+    as_pi(monkeypatch)
+    monkeypatch.setattr(platform_info, "has_module", lambda name: True)
+    monkeypatch.setattr(platform_info, "has_executable", lambda name: False)
+    assert backends.resolve_backends(settings())["network"] == "nmcli"
+    assert "not installed" in backends.build("network", "nmcli", None, settings()).unavailable_reason()
 
 
 def test_command_line_profile_beats_env(monkeypatch):

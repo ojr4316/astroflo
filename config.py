@@ -36,9 +36,11 @@ class RuntimeSettings(BaseModel):
     solver: Literal["auto", "fake", "tetra3", "cedar"] = "auto"
     display: Literal["auto", "tft", "virtual"] = "auto"
     input: Literal["auto", "gpio", "sim"] = "auto"
+    network: Literal["auto", "nmcli", "fake"] = "auto"
     cedar_path: str = ""  # cedar-solve checkout (overridden by ASTROFLO_CEDAR_PATH)
     fake_solve_ra: float = Field(56.74689, ge=0, lt=360)  # FakeSolver result (default: Pleiades)
     fake_solve_dec: float = Field(24.1160, ge=-90, le=90)
+    fake_local_network: bool = True  # simulated Wi-Fi: is a saved local network in range?
 
 
 class ImagingCameraSettings(BaseModel):
@@ -92,6 +94,11 @@ class WebSettings(BaseModel):
     stream_fps: float = Field(2.0, gt=0, le=15)
 
 
+class NetworkSettings(BaseModel):
+    """ Wi-Fi mode. `unmanaged`: leave the host's network alone (until a mode is chosen) """
+    mode: Literal["unmanaged", "hotspot", "local"] = "unmanaged"
+
+
 class Settings(BaseModel):
     runtime: RuntimeSettings = RuntimeSettings()
     optics: OpticsSettings = OpticsSettings()
@@ -104,6 +111,7 @@ class Settings(BaseModel):
     integrations: IntegrationSettings = IntegrationSettings()
     captures: CaptureSettings = CaptureSettings()
     web: WebSettings = WebSettings()
+    network: NetworkSettings = NetworkSettings()
 
 
 def _read_legacy(path: str) -> dict:

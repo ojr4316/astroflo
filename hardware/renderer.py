@@ -187,6 +187,24 @@ def render_many_text(texts: list) -> Image.Image:
     
     return _transform(img)
 
+def wrap_text(text: str, max_width: int = WIDTH - 24) -> list:
+    """ Split text into lines that fit `render_button_panel`, breaking long words """
+    lines, line = [], ""
+    for word in text.split():
+        candidate = f"{line} {word}" if line else word
+        if small_font.getlength(candidate) <= max_width:
+            line = candidate
+            continue
+        if line:
+            lines.append(line)
+        while small_font.getlength(word) > max_width:
+            cut = next(n for n in range(len(word) - 1, 0, -1) if small_font.getlength(word[:n]) <= max_width)
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    return lines + [line] if line else lines
+
+
 def render_button_panel(title: str, buttons: list, selected_idx: int, lines: list) -> Image.Image:
     """ Title, a row of buttons (index 0 is "< Back") and status text lines underneath. """
     img = Image.new("RGB", (WIDTH, HEIGHT), COLOR_BLACK)

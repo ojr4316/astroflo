@@ -11,6 +11,7 @@ class ScreenState(Enum):
     NAVIGATE = 6
     INFO = 7
     IMAGING = 8
+    SETTINGS = 9
 
 class UIState:
     debounce_s = 0.5  # pause after a page change so one press doesn't change pages twice

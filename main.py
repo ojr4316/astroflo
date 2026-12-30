@@ -24,6 +24,7 @@ from analyzer import analyzer
 from config import SettingsStore
 from capture.capture_store import CaptureStore
 from capture.imaging import ImagingController
+from network.controller import NetworkController
 from capture.remote_imaging import ImagingController as RemoteImagingController
 
 drift_field = True
@@ -159,11 +160,15 @@ def main(argv=None) -> int:
         imaging = ImagingController(imaging_camera, ctx)
         start_thread(threads, imaging.run, name="imaging")
 
+    network = NetworkController(build("network"), ctx.network_state, settings)
+    start_thread(threads, network.run, name="network")
+
     if settings.settings.integrations.stellarium_enabled:
         ctx.telescope_state.stel.run_server()
 
     if not args.no_web:
-        start_web(ctx, settings, catalog, camera, ui, starfield)
+        if start_web(ctx, settings, catalog, camera, ui, starfield) is not None:
+            ctx.network_state.web_port = settings.settings.web.port
 
     deadline = None if args.duration is None else time.monotonic() + args.duration
     try:
@@ -177,6 +182,7 @@ def main(argv=None) -> int:
         camera.running = False
         if imaging is not None:
             imaging.stop()
+        network.stop()
         join_deadline = time.monotonic() + 3.0  # daemon threads still blocked after this die with the process
         for thread in threads:
             thread.join(timeout=max(0.0, join_deadline - time.monotonic()))

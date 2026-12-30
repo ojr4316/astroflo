@@ -306,6 +306,7 @@ function collect() {
 $("#s-save").addEventListener("click", run(async () => {
   const diff = collect();
   if (!Object.keys(diff).length) return toast("No changes");
+  if (diff.network && !confirm("Change the Wi-Fi mode? This browser may be disconnected. The Settings screen on the device shows the new address.")) return;
   saved = await api("/api/settings", { method: "PUT", body: diff });
   buildForm(saved); finderInit = false;
   $("#s-msg").textContent = `Saved ${new Date().toLocaleTimeString()}` + (diff.web || diff.integrations?.stellarium_port ? " · restart app to apply web/Stellarium port" : "");

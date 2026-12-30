@@ -33,6 +33,21 @@ sudo apt install avahi-daemon   # optional: http://rpi.local:8080
 ```
 Join the `Astroflo` Wi-Fi and open `http://10.42.0.1:8080`. The server starts with `main.py`; port/host are under Settings → web (restart to apply).
 
+**Switching Wi-Fi on the device**: main menu → Settings → `Wi-Fi: Hotspot / Local`. The screen shows the
+network and web address. The mode is saved and applied at every start; until you pick one, astroflo leaves
+the network alone. (Also in the web settings under network → mode; your browser may be disconnected.)
+- Hotspot uses the NetworkManager profile named `Hotspot` created above, on `wlan0`.
+- Local tries the Wi-Fi networks saved on the Pi that are in range, by autoconnect priority, then most
+  recently used, for up to 60 s. If none can be joined it returns to the hotspot, and tries again at the next start.
+- Hidden networks are not found by the scan, so they are not tried.
+- `nmcli` must run through `sudo` without a password (the default for the first user on Raspberry Pi OS).
+  Check with `sudo -n nmcli general status`.
+
+Save a home network (works out of range and while the hotspot is on):
+```
+sudo nmcli con add type wifi con-name home ifname wlan0 ssid <ssid> wifi-sec.key-mgmt wpa-psk wifi-sec.psk <password>
+```
+
 Telescope (imaging) camera: Settings → imaging camera → backend
 - `alpaca`: any ASCOM Alpaca camera server (e.g. ASCOM Remote, INDI Alpaca bridge, ZWO/QHY Alpaca drivers), set `alpaca_address` to `host:port`
 - `uvc`: USB/UVC camera at `/dev/video<uvc_index>`
@@ -64,12 +79,14 @@ hostname detection (`rpi` → `pi`, anything else → `sim`). Values: `auto`, `p
 | `solver` | `cedar` | `fake` | `tetra3` (any OS, `pip install -r requirements-solver.txt`) |
 | `display` | `tft` | `virtual` | |
 | `input` | `gpio` (needs `tft`) | `sim` | |
+| `network` | `nmcli` (NetworkManager) | `fake` | |
 
 Asking for a backend that cannot run here (e.g. `cedar` on Windows) stops startup with the reason.
 
 **Other options**
 - `finder_camera.source`: image file or folder replayed by the simulated finder camera (default `test_data`), `finder_camera.simulate_exposure`: wait for the exposure time per frame
 - `runtime.fake_solve_ra` / `fake_solve_dec`: position reported by the fake solver
+- `runtime.fake_local_network`: turn off to simulate no local network in range (falls back to the hotspot)
 - `ASTROFLO_CEDAR_PATH` (or `runtime.cedar_path`): cedar-solve checkout, default `~/cedar-solve`
 - `ASTROFLO_SNAPSHOT_DIR`: save virtual display frames there as PNGs (about one per second)
 - `main.py --duration SECONDS` exits after that long; `--no-web`; `--port`; `--settings PATH`

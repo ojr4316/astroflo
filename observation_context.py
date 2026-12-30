@@ -49,6 +49,54 @@ class ImagingState:
         self.last_result = result
         self.last_result_time = time.time()
 
+@dataclass(frozen=True)
+class NetworkStatus:
+    """ The actual Wi-Fi connection """
+    mode: str = ""       # "hotspot", "local" or "" (not connected)
+    name: str = ""
+    address: str = ""
+
+class NetworkState:
+    """ Wi-Fi state shared by the network controller (writer) and the UI/web server (readers, requests) """
+
+    def __init__(self):
+        self.saved_mode = "unmanaged"   # config.NetworkSettings.mode
+        self.actual = NetworkStatus()
+        self.switching = False
+        self.message = ""               # why the last switch failed or fell back
+        self.unavailable = None         # why the network can't be controlled
+        self.web_port = None            # None: web UI not running
+        self._pending = None
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+
+    def request(self, mode: str, if_idle: bool = False) -> bool:
+        """ Ask the controller for a mode. The latest request wins; `if_idle` refuses during a switch. """
+        with self._lock:
+            if if_idle and self.switching:
+                return False
+            self.saved_mode = mode
+            self.switching = True
+            self._pending = mode
+            self._wake.set()
+            return True
+
+    def wait_request(self, timeout: float):
+        """ Controller: the next requested mode, or None """
+        self._wake.wait(timeout)
+        with self._lock:
+            self._wake.clear()
+            mode, self._pending = self._pending, None
+            return mode
+
+    def finish_switch(self):
+        """ Controller: a switch ended (stays `switching` if another request is waiting) """
+        with self._lock:
+            self.switching = self._pending is not None
+
+    def wake(self):
+        self._wake.set()
+
 @dataclass
 class TelescopeState:
     position: tuple = None
@@ -168,6 +216,7 @@ class ObservationContext:
         self.telescope_optics = TelescopeOptics()
         self.solver_state = SolverState()
         self.target_state = TargetState()
+        self.network_state = NetworkState()
         self.lock = threading.RLock() # Guards writes coming from the web server
 
     def apply_settings(self, settings):

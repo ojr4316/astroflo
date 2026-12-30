@@ -251,3 +251,18 @@ def test_legacy_settings_migration(tmp_path):
     legacy.write_text("aperture: 150\nfocal_length: 750\nx_offset: 1.5\n")
     s = SettingsStore(str(tmp_path / "settings.json"), str(legacy)).settings
     assert s.optics.aperture == 150 and s.optics.focal_length == 750 and s.alignment.x_offset == 1.5
+
+
+def test_network_mode_change_requests_switch(env):
+    client, svc = env
+    net = svc.ctx.network_state
+    assert client.put("/api/settings", json={"network": {"mode": "local"}}).json()["network"]["mode"] == "local"
+    assert net.saved_mode == "local" and net.wait_request(0) == "local"
+
+    client.put("/api/settings", json={"network": {"mode": "local"}})  # unchanged
+    client.put("/api/settings", json={"optics": {"eyepiece": 10}})    # unrelated
+    assert net.wait_request(0) is None
+
+    client.put("/api/settings", json={"network": {"mode": "unmanaged"}})
+    assert net.wait_request(0) == "unmanaged"
+    assert client.put("/api/settings", json={"network": {"mode": "mesh"}}).status_code == 422

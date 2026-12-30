@@ -25,7 +25,7 @@ The system SHALL run in one of two profiles: `pi` (real hardware) or `sim` (simu
 - **THEN** startup fails with a message that lists the allowed values
 
 ### Requirement: Per-component backend override
-The system SHALL let each hardware component (finder camera, imaging camera, solver, display, buttons) be set to a specific backend, overriding the profile default for that component only.
+The system SHALL let each hardware component (finder camera, imaging camera, solver, display, buttons, network) be set to a specific backend, overriding the profile default for that component only.
 
 #### Scenario: Real solver with simulated camera
 - **WHEN** the profile is `sim` and the solver backend is set to `tetra3`
@@ -34,6 +34,10 @@ The system SHALL let each hardware component (finder camera, imaging camera, sol
 #### Scenario: Backend unavailable on this platform
 - **WHEN** a backend is requested that cannot run on the current OS or is not installed
 - **THEN** startup fails with a message naming the backend and the reason, and does not fall back silently
+
+#### Scenario: Network tool missing on Linux
+- **WHEN** the real network backend is used on Linux but its host tool is not installed
+- **THEN** startup continues, and network control is reported as unavailable with the reason
 
 ### Requirement: Starts on Linux, macOS and Windows
 In the `sim` profile the application SHALL start and run its main loop, web server and UI render loop on Linux, macOS and Windows with only the core dependencies installed, and with no camera, display, GPIO, `v4l2-ctl`, WSL or Cedar installed.

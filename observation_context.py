@@ -98,6 +98,18 @@ class ImagingState:
     live_since: float = 0.0                # when the live view started for this target
     captured: object = None                # latest manually captured picture (capture.preview.Preview)
 
+    black: bool = False                    # nothing at all in the latest live picture
+    _feedback: tuple = (None, 0.0)         # (feedback.image_feedback.FeedbackResult, time)
+    feedback_max_age: ClassVar[float] = 5.0
+
+    def set_feedback(self, result):
+        self._feedback = (result, time.time())
+
+    def get_feedback(self):
+        """ Current warning about the imaging camera's picture (or OK); None if unknown or stale """
+        result, stamp = self._feedback
+        return result if time.time() - stamp <= self.feedback_max_age else None
+
     def set_message(self, message: str):
         self.message = message
         self.message_time = time.time()

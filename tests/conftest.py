@@ -124,7 +124,7 @@ def sim_ui(catalog, monkeypatch, tmp_path):
     yield ui
     ui.stop()
     from hardware import renderer
-    renderer.status_provider = None
+    renderer.status_provider = renderer.feedback_provider = None
 
 
 @pytest.fixture(autouse=True)

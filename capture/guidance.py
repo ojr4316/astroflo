@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 from capture.pointing import (Calibration, SENSOR_HEIGHT_PX, SENSOR_WIDTH_PX, finder_pixel, pixel_scale,
                               pixel_to_sensor, sensor_to_pixel)
-from capture.profiles import FAINT_PROFILES
+from capture.profiles import FAINT_PROFILES, profile_for
 from observation_context import ObservationContext, TelescopeOptics
 
 MAX_SOLVE_AGE_S = 10.0
@@ -135,14 +135,26 @@ def guidance(ctx: ObservationContext, now: Optional[float] = None) -> Optional[G
     return Guidance(offset[0], offset[1], c is not None, measured, solve_age(ctx, now), target_in_field(ctx, now, d))
 
 
-def advice(ctx: ObservationContext, g: Optional[Guidance], now: Optional[float] = None) -> str:
-    """ The most useful thing to tell the user now; "" if all is well """
+def bright_target(ctx: ObservationContext) -> bool:
+    """ Is the target visible in a single frame? Clusters and galaxies are not. """
+    return (ctx.imaging_state.profile not in FAINT_PROFILES
+            and profile_for(ctx.target_state.kind).name not in FAINT_PROFILES)
+
+
+def advice(ctx: ObservationContext, g: Optional[Guidance], now: Optional[float] = None, finder=None) -> str:
+    """
+    The most useful thing to tell the user now; "" if all is well.
+    finder: feedback.image_feedback.FeedbackResult of the finder camera: why there may be no directions
+    """
     now = time.time() if now is None else now
     s = ctx.imaging_state
     if not s.connected:
         return "Imaging camera not connected"
     if not ctx.target_state.has_target():
         return "No target selected"
+    if (g is None or g.out_of_date) and finder is not None and not finder.ok:
+        reason = finder.message.split(" - ")[0]
+        return f"Finder: {reason[0].lower()}{reason[1:]}"
     if g is None:
         return "Waiting for first solve..."
     if g.out_of_date:
@@ -152,8 +164,8 @@ def advice(ctx: ObservationContext, g: Optional[Guidance], now: Optional[float] 
     faint = s.profile in FAINT_PROFILES
     if not seen and not inside:
         return "Target outside field: follow arrows"
-    if not seen and not faint and now - max(s.live_since, s.last_seen) >= NOTHING_SEEN_S:
-        return "Not seen: calibration, focus, cap?" if g.calibrated else "Not seen: center it, focus, cap?"
+    if not seen and not s.black and bright_target(ctx) and now - max(s.live_since, s.last_seen) >= NOTHING_SEEN_S:
+        return "Not seen: check calibration, focus" if g.calibrated else "Not seen: center it, check focus"
     if not g.calibrated:
         stacking = faint if s.stack_override is None else s.stack_override
         return "Stacking needs calibration" if stacking else "Approximate: calibrate on a star"

@@ -313,13 +313,14 @@ def _draw_live_image(img: Image.Image, image: np.ndarray, to_guide, scale: float
 
 
 def render_guide(title: str, title_right: str, title_right_bad: bool, preview, to_guide, target, step: int,
-                 colors, notes, directions: str, setting: str, message: str) -> Image.Image:
+                 colors, notes, directions: str, setting: str, message: str, warning: bool = False) -> Image.Image:
     """
     Imaging screen: live picture inside the field outline, target marker and directions.
     preview: grayscale array or None; to_guide(u, v): sensor position (-1..1) -> degrees (right, up);
     target: (right, up) in degrees or None; colors: (outline, marker);
     notes: texts in the corners (top left lines, top right, bottom left, bottom right);
-    directions: text shown instead of arrows ("" = arrows for `target`)
+    directions: text shown instead of arrows ("" = arrows for `target`);
+    warning: the feedback strip covers the bottom line, so the message moves into the picture
     """
     img = Image.new("RGB", (WIDTH, HEIGHT), COLOR_BLACK)
     corners = [to_guide(u, v) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -349,6 +350,8 @@ def render_guide(title: str, title_right: str, title_right_bad: bool, preview, t
     for i, line in enumerate(top_left):
         note(3, 20 + 14 * i, line, "la")
     note(WIDTH - 3, 20, top_right, "ra")
+    if warning:
+        note(WIDTH // 2, 164, fit_text(message, WIDTH - 6), "md")
     note(3, 180, bottom_left, "ld")
     note(WIDTH - 3, 180, bottom_right, "rd")
 
@@ -365,7 +368,8 @@ def render_guide(title: str, title_right: str, title_right_bad: bool, preview, t
         _draw_directions(draw, target, marker)
     draw.rounded_rectangle((3, 203, WIDTH - 4, 219), radius=5, fill=BTN_SELECTED_COLOR)
     draw.text((WIDTH // 2, 211), fit_text(f"<  {setting}  >", WIDTH - 12), font=small_font, fill=COLOR_WHITE, anchor="mm")
-    draw.text((WIDTH // 2, 230), fit_text(message, WIDTH - 6), font=small_font, fill=COLOR_WHITE, anchor="mm")
+    if not warning:
+        draw.text((WIDTH // 2, 230), fit_text(message, WIDTH - 6), font=small_font, fill=COLOR_WHITE, anchor="mm")
     return _transform(img)
 
 

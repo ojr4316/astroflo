@@ -8,6 +8,7 @@ class Metric(Enum):
     STDDEV = "StdDev"
     SATURATED = "Saturated"
     STAR_WIDTH = "StarWidth"
+    PEAK_LEVEL = "PeakLevel"
     SNR = "SNR"
     STARCOUNT = "StarCount"
 
@@ -74,6 +75,17 @@ class StarWidth(QualityMetric):
         if len(spots) < self.MIN_STARS:
             return 0.0
         return float(np.median([w for _, w in sorted(spots, reverse=True)[:self.BRIGHTEST]]))
+
+class PeakLevel(QualityMetric):
+    """ Brightness (0-255) that all but the brightest 0.1 % of a 512 pixel frame stay below. Needs the original levels. """
+    def __init__(self):
+        super().__init__(Metric.PEAK_LEVEL)
+
+    def compute(self, image: np.ndarray) -> float:
+        size = StarWidth.SIZE
+        if max(image.shape) > size:
+            image = cv2.resize(image, (size, size), interpolation=cv2.INTER_AREA)
+        return float(np.percentile(image, 99.9))
 
 class SignalToNoiseRatio(QualityMetric):
     def __init__(self):

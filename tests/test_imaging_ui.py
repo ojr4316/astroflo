@@ -63,7 +63,7 @@ def strip_pixel(provider):
 def test_feedback_strip():
     from feedback.image_feedback import FeedbackResult, OK
     warn = FeedbackResult("blurred", "Out of focus", "warning")
-    err = FeedbackResult("cap_on", "Lens cap on?", "error")
+    err = FeedbackResult("blocked", "Blocked or cap on?", "error")
     assert strip_pixel(lambda: warn) == renderer.COLOR_FEEDBACK_WARNING
     assert strip_pixel(lambda: err) == renderer.COLOR_FEEDBACK_ERROR
     assert strip_pixel(lambda: OK) == renderer.COLOR_BLACK
@@ -75,7 +75,7 @@ def test_feedback_strip():
 
 def test_feedback_strip_on_rendered_screen():
     from feedback.image_feedback import FeedbackResult
-    renderer.feedback_provider = lambda: FeedbackResult("cap_on", "Lens cap on?", "error")
+    renderer.feedback_provider = lambda: FeedbackResult("blocked", "Blocked or cap on?", "error")
     try:
         out = renderer.render_many_text(["hello"])
         # rotate -90 (clockwise): logical (x, y) -> physical (HEIGHT - 1 - y, x)
@@ -331,8 +331,8 @@ def test_angle_text():
 def test_texts_fit_the_screen(path):
     text_font = ImageFont.truetype(path, 12)
     messages = ["Directions out of date: hold still", "Target outside field: follow arrows",
-                "Not seen: calibration, focus, cap?", "Approximate: calibrate on a star", "Nothing visible to calibrate on",
-                "Moved, or focal length 2400mm?", "Calibration failed: camera lost", "Calibrating: hold still (15s)"]
+                "Not seen: check calibration, focus", "Not seen: center it, check focus", "Approximate: calibrate on a star", "Nothing visible to calibrate on",
+                "Finder: blocked or cap on?", "Finder: out of focus", "Finder: over-exposed", "Moved, or focal length 2400mm?", "Calibration failed: camera lost", "Calibrating: hold still (15s)"]
     for text in messages:
         assert renderer.fit_text(text, renderer.WIDTH - 6, text_font) == text
 

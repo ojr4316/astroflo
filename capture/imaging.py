@@ -12,6 +12,7 @@ from capture.calibration import CalibrationError, CalibrationRun, check_start
 from capture.detect import FixedSpots, detect, frame_is_lit, reduce_frame
 from capture.guidance import imaging_field_radius, target_in_field  # noqa: F401  (part of this module's interface)
 from capture.imaging_camera import ImagingCamera
+from capture.imaging_feedback import PictureFeedback
 from capture.image_store import ImageStore
 from capture.pointing import SIDEREAL_DEG_PER_S, finder_pixel, pixel_scale
 from capture.preview import Stack, enlarge, single_frame
@@ -76,6 +77,7 @@ class ImagingController:
         self.exposure = ProfileExposure()
         self.stack = Stack()
         self.fixed_spots = FixedSpots()
+        self.feedback = PictureFeedback()
         self.run_calibration: Optional[CalibrationRun] = None
         self.target_revision = ctx.target_state.revision
         self.active_profile: Optional[str] = None
@@ -99,6 +101,7 @@ class ImagingController:
         self.camera.close()
         self.state.connected = False
         self.state.preview = self.state.detection = None
+        self._reset_feedback()
         self.fixed_spots = FixedSpots()
         self.stack.restart(None)
         self._end_calibration("Calibration failed: camera lost")
@@ -127,6 +130,7 @@ class ImagingController:
             self.target_revision = target.revision
             self.state.clear_overrides()
             self.state.detection = self.state.preview = None
+            self._reset_feedback()
             self.state.last_seen = 0.0
             self.state.live_since = time.time()
             self._end_calibration("Calibration stopped: new target")
@@ -149,6 +153,19 @@ class ImagingController:
         self._configure(exposure, gain)
 
     # ---------- frames ----------
+    def _reset_feedback(self):
+        self.feedback.reset()
+        self.state.set_feedback(None)
+
+    def _judge(self, frame, reduced, exposed: float, found, seen):
+        """ Warnings for the Imaging screen """
+        state, target = self.state, self.ctx.target_state
+        state.black = seen is None and not frame_is_lit(frame)
+        star = found if target.has_target() and target.kind == "star" and guidance.is_target(self.ctx, found) else None
+        expected = state.target_in_field and guidance.bright_target(self.ctx)
+        state.set_feedback(self.feedback.add(exposed, state.black, expected, star, reduced,
+                                             3600 * pixel_scale(self.ctx.telescope_optics.focal_length)))
+
     def _sky_px_per_s(self, now: float) -> float:
         """ How fast the sky moves over the sensor; 0 if unknown """
         pointing = self.ctx.telescope_state.pointing
@@ -184,6 +201,8 @@ class ImagingController:
             state.last_seen = exposed
         target = next((d for d in (found, seen) if guidance.is_target(self.ctx, d)), None)
         state.detection = target
+        if state.live_view:
+            self._judge(frame, reduced, exposed, found, seen)
         return found
 
     def _update_stack(self, reduced, found, exposed: float):
@@ -302,6 +321,7 @@ class ImagingController:
             state.live_since = now
         self.was_live = live
         if not live:
+            self._reset_feedback()
             state.calibration_requested.clear()
             self._end_calibration("Calibration stopped")
         auto = state.auto_enabled and state.target_in_field and not manual

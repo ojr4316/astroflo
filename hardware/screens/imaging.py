@@ -49,6 +49,9 @@ class ImagingScreen(Screen):
     def leave(self):
         self.state.live_view = False
 
+    def feedback(self):
+        return self.state.get_feedback()
+
     def press(self, action):
         """ While a captured picture is shown, any button only closes it """
         if self.captured_picture() is not None:
@@ -120,7 +123,7 @@ class ImagingScreen(Screen):
             return s.last_result
         if s.message and now - s.message_time < MESSAGE_DISPLAY_S:
             return s.message
-        return advice(self.ctx, g, now)
+        return advice(self.ctx, g, now, finder=super().feedback())
 
     def notes(self, g, preview):
         s = self.state
@@ -184,11 +187,11 @@ class ImagingScreen(Screen):
             marked = orient.sensor_to_finder(*pixel_to_sensor(seen.x, seen.y, self.ctx.telescope_optics.focal_length))
             marker = renderer.COLOR_MARKER
             direction_text = "In view: calibrate now" if target.kind in CALIBRATION_KINDS else "In view"
-        preview = s.preview
+        preview, warning = s.preview, self.feedback()
         name = (target.name or "Target") if target.has_target() else "No target"
         return renderer.render_guide(
             title=name, title_right=f"{PROFILES[s.profile].label}  {age}".strip(),
             title_right_bad=g is not None and g.out_of_date, preview=None if preview is None else preview.image,
             to_guide=to_guide, target=marked, step=self.zoom_step,
             colors=(outline, marker), notes=self.notes(g, preview), directions=direction_text,
-            setting=self.setting_text(), message=self.message(g, now))
+            setting=self.setting_text(), message=self.message(g, now), warning=warning is not None and not warning.ok)

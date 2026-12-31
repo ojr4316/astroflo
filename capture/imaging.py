@@ -9,10 +9,10 @@ from typing import Optional
 from capture import guidance
 from capture.auto_exposure import ProfileExposure
 from capture.calibration import CalibrationError, CalibrationRun, check_start
-from capture.detect import FixedSpots, detect, frame_is_lit, reduce_frame
+from capture.detect import SATURATED, FixedSpots, detect, frame_is_lit, reduce_frame, star_width, wide_star
 from capture.guidance import imaging_field_radius, target_in_field  # noqa: F401  (part of this module's interface)
 from capture.imaging_camera import ImagingCamera
-from capture.imaging_feedback import PictureFeedback
+from capture.imaging_feedback import MIN_SOFT_ARCSEC, PictureFeedback, is_wide
 from capture.image_store import ImageStore
 from capture.pointing import SIDEREAL_DEG_PER_S, finder_pixel, pixel_scale
 from capture.preview import Stack, enlarge, single_frame
@@ -161,10 +161,33 @@ class ImagingController:
         """ Warnings for the Imaging screen """
         state, target = self.state, self.ctx.target_state
         state.black = seen is None and not frame_is_lit(frame)
-        star = found if target.has_target() and target.kind == "star" and guidance.is_target(self.ctx, found) else None
         expected = state.target_in_field and guidance.bright_target(self.ctx)
-        state.set_feedback(self.feedback.add(exposed, state.black, expected, star, reduced,
-                                             3600 * pixel_scale(self.ctx.telescope_optics.focal_length)))
+        star_seen, wide = False, None
+        if target.has_target() and target.kind == "star" and not reduced.bright:
+            star_seen, wide = self._star_focus(reduced, exposed, found, expected)
+        state.set_feedback(self.feedback.add(exposed, state.black, expected, star_seen, wide))
+
+    def _star_focus(self, reduced, exposed: float, found, expected: bool):
+        """ (is the target star in this frame, is it out of focus or None if not measured) """
+        arcsec = 3600 * pixel_scale(self.ctx.telescope_optics.focal_length)
+        star = found if guidance.is_target(self.ctx, found) else None
+        if star is not None:
+            if star.peak >= SATURATED:
+                return True, None         # wait for the automatic exposure
+            width = star_width(reduced.gray, star)
+            if width is not None:
+                return True, is_wide(width, arcsec)
+        soft = wide_star(reduced, exposed, self._spot_mask(reduced)) if expected else None
+        if soft is None:
+            return star is not None, None
+        self.state.black = False
+        if guidance.is_target(self.ctx, soft[0]) and soft[1] * arcsec > MIN_SOFT_ARCSEC:
+            return True, True
+        return star is not None, None
+
+    def _spot_mask(self, reduced):
+        mask = self.fixed_spots.mask
+        return mask if mask is not None and mask.shape == reduced.flat.shape else None
 
     def _sky_px_per_s(self, now: float) -> float:
         """ How fast the sky moves over the sensor; 0 if unknown """
@@ -179,8 +202,7 @@ class ImagingController:
         state, exposure_us, gain = self.state, self.camera.exposure_us, self.camera.gain
         reduced = reduce_frame(frame, large_object=profile.name == "moon" and frame_is_lit(frame))
         spots = self.fixed_spots
-        ignore = spots.mask if spots.mask is not None and spots.mask.shape == reduced.flat.shape else None
-        found = detect(reduced, exposed, ignore)
+        found = detect(reduced, exposed, self._spot_mask(reduced))
         if spots.check(found, reduced.flat.shape, self._sky_px_per_s(exposed)):
             found = detect(reduced, exposed, spots.mask)
 

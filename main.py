@@ -34,7 +34,8 @@ def try_set_target(catalog: Catalog, target_state: TargetState, name: str):
     target = catalog.search_by_name(name, False)
     if len(target) > 0:
         target = target[0]
-        target_state.set_target(target['RAdeg'], target['DEdeg'], target['Name'], kind_of_row(target))
+        target_state.set_target(target['RAdeg'], target['DEdeg'], target['Name'], kind_of_row(target),
+                                mag=target['Vmag'])
         print(f"Target set to {target['Name']} at RA: {target['RAdeg']}, DEC: {target['DEdeg']}")
     else:
         print(f"Target '{name}' not found in catalog.")
@@ -43,7 +44,8 @@ def try_set_target(catalog: Catalog, target_state: TargetState, name: str):
 def try_set_planet(catalog: Catalog, target_state: TargetState, name: str):
     planet = catalog.get_current_position(name)
     if planet:
-        target_state.set_target(planet['RAdeg'], planet['DEdeg'], planet['Name'], planet['kind'], moving=True)
+        target_state.set_target(planet['RAdeg'], planet['DEdeg'], planet['Name'], planet['kind'], moving=True,
+                                mag=planet['Vmag'])
         print(f"Target set to {planet['Name']} at RA: {planet['RAdeg']}, DEC: {planet['DEdeg']}")
     else:
         print(f"Planet '{name}' not found in catalog.")

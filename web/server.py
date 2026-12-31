@@ -317,6 +317,14 @@ def create_app(svc: Services) -> FastAPI:
         target_cache[key] = (time.time(), out)
         return out
 
+    def listed_magnitude(name: str, ra: float, dec: float) -> Optional[float]:
+        """ Magnitude of a target picked from a list that was loaded before; None if it isn't from there """
+        for _, items in list(target_cache.values()):
+            for t in items:
+                if t["name"] == name and abs(t["dec"] - dec) < 0.1 and abs((t["ra"] - ra + 180) % 360 - 180) < 0.2:
+                    return t["mag"]
+        return None
+
     @app.get("/api/targets")
     def targets(type: Literal["stars", "dsos", "solar"] = "stars", mag: float = 4.0, q: str = "", limit: int = 200):
         items = load_targets(type, mag)
@@ -333,11 +341,12 @@ def create_app(svc: Services) -> FastAPI:
     def set_target(body: TargetBody):
         if body.ra is not None and body.dec is not None:
             ra, dec, name = body.ra, body.dec, body.name or f"RA {body.ra:.3f} Dec {body.dec:.3f}"
+            mag = listed_magnitude(name, ra, dec)
         elif body.name:
             found = None
-            for kind, mag in (("solar", None), ("stars", 15.0), ("dsos", 15.0)):
+            for kind, limit in (("solar", None), ("stars", 15.0), ("dsos", 15.0)):
                 try:
-                    found = next((t for t in load_targets(kind, mag) if t["name"].lower() == body.name.lower()), None)
+                    found = next((t for t in load_targets(kind, limit) if t["name"].lower() == body.name.lower()), None)
                 except Exception as e:
                     print(f"Target lookup in {kind} failed: {e}")
                     continue
@@ -345,12 +354,12 @@ def create_app(svc: Services) -> FastAPI:
                     break
             if not found:
                 raise HTTPException(404, f"Target '{body.name}' not found (or below horizon)")
-            ra, dec, name = found["ra"], found["dec"], found["name"]
+            ra, dec, name, mag = found["ra"], found["dec"], found["name"], found["mag"]
         else:
             raise HTTPException(422, "Provide name, or ra and dec")
         kind, moving = svc.catalog.find_kind(name) if svc.catalog is not None and body.name else (None, False)
         with svc.ctx.lock:
-            svc.ctx.target_state.set_target(ra, dec, name, kind, moving)
+            svc.ctx.target_state.set_target(ra, dec, name, kind, moving, mag)
         return snapshot()["target"]
 
     @app.delete("/api/target")

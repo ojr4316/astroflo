@@ -14,6 +14,7 @@ import numpy as np
 BIN = 8
 GLOW_ORDER = 4             # polynomial order of the background
 NOISE_FACTOR = 5.0
+WIDE_NOISE_FACTOR = 6.0    # for wide_star
 STEP_FACTOR = 2.0
 MAX_STEP = 12
 MIN_LEVELS = 3.0           # least contrast in a frame without noise
@@ -178,6 +179,31 @@ def star_width(gray: np.ndarray, star: Detection) -> Optional[float]:
         return None
     outline, _ = cv2.findContours((labels == best).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     return float(min(cv2.minAreaRect(outline[0])[1])) + 1
+
+
+def wide_star(reduced: Reduced, time: float = 0.0, ignore: Optional[np.ndarray] = None):
+    """
+    (Detection, width in full-size pixels) of a star so defocused that it is weaker than the noise, or None.
+    Looks at a smoothed picture, where a sharp star is also about 40 pixels wide.
+    """
+    if reduced.bright:
+        return None
+    flat = reduced.flat if ignore is None else np.where(ignore, 0, reduced.flat).astype(np.float32)
+    smooth = cv2.GaussianBlur(flat, (0, 0), 2.0)
+    smooth = smooth - np.median(smooth)
+    found = find_object(smooth, WIDE_NOISE_FACTOR / NOISE_FACTOR * _spread(smooth), reduced.step)
+    if found is None:
+        return None
+    x, y, area, region = found
+    peak_at = np.unravel_index(int(np.where(region, smooth, -np.inf).argmax()), smooth.shape)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats((smooth > smooth[peak_at] / 2).astype(np.uint8))
+    part = labels[peak_at]
+    left, top, w, h = stats[part, :4]
+    if left <= 1 or top <= 1 or left + w >= smooth.shape[1] - 1 or top + h >= smooth.shape[0] - 1:
+        return None       # cut off, or leftovers of the background fit
+    outline, _ = cv2.findContours((labels == part).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    width = (float(min(cv2.minAreaRect(outline[0])[1])) + 1) * BIN
+    return Detection((x + 0.5) * BIN, (y + 0.5) * BIN, float(reduced.image[peak_at]), area, False, time), width
 
 
 class FixedSpots:

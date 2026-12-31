@@ -13,6 +13,7 @@ from observation_context import ObservationContext
 
 VEGA = (279.234, 38.784, "Vega", "star")
 SATURN = (10.0, 5.0, "SATURN", "planet")
+MAGNITUDES = {"Vega": 0.0, "SATURN": 0.5, "JUPITER": -2.5, "ALCYONE": 2.88}
 M31 = (10.685, 41.269, "Andromeda Galaxy", "galaxy")
 CAMERA = Calibration(8 / 60 * 0.8, -8 / 60 * 0.6, 30.0)     # 8' away, turned by 30 degrees
 
@@ -45,7 +46,7 @@ class Rig:
             self.state.calibration = Calibration(camera.offset_x, camera.offset_y, camera.rotation, False, (250, 260))
 
     def select(self, target):
-        self.ctx.target_state.set_target(*target)
+        self.ctx.target_state.set_target(*target, mag=MAGNITUDES.get(target[2]))
 
     def place(self, column_offset=0.0, row_offset=0.0):
         """ Point the telescope so that the target is this many pixels from the sensor's center """

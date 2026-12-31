@@ -331,7 +331,7 @@ def test_angle_text():
 def test_texts_fit_the_screen(path):
     text_font = ImageFont.truetype(path, 12)
     messages = ["Directions out of date: hold still", "Target outside field: follow arrows",
-                "Not seen: check calibration, focus", "Not seen: center it, check focus", "Approximate: calibrate on a star", "Nothing visible to calibrate on",
+                "Not seen: check calibration, focus", "Not seen: center it, check focus", "Not seen: may be too faint", "Approximate: calibrate on a star", "Nothing visible to calibrate on",
                 "Finder: blocked or cap on?", "Finder: out of focus", "Finder: over-exposed", "Moved, or focal length 2400mm?", "Calibration failed: camera lost", "Calibrating: hold still (15s)"]
     for text in messages:
         assert renderer.fit_text(text, renderer.WIDTH - 6, text_font) == text

@@ -94,6 +94,18 @@ A star diagonal or other odd number of mirrors in front of the camera: turn on `
 | Up / down, left / right | Select a setting, change it. Past either end is `Auto` |
 | Joystick press | Auto capture on/off: saves while the target is in the field, into `saves/<target>/` |
 
+**Warnings** along the bottom edge are about the camera you are using: the imaging camera on the Imaging screen, the finder camera
+on all other screens.
+
+| Warning | Imaging screen | Other screens |
+|---|---|---|
+| `Out of focus` | The selected star is wider than 10" | The finder's stars are too wide, and it can't solve |
+| `Blocked or cap on?` | Black for 5 seconds although a star, planet or the Moon should be in the picture | The finder's picture is black |
+
+To check the imaging camera's focus, select a bright star and focus until the warning is gone, then go by eye. Planets, the Moon, clusters
+and galaxies never cause this warning. A black picture can also come from strong defocus, clouds or a wrong calibration.
+If the directions stop because of the finder camera, the message on the Imaging screen starts with `Finder:`.
+
 Profiles (Moon, Planet, Star, Cluster, Galaxy) follow the target; changes you make end when you pick another one.
 Each image has a `.json` file with its settings and pointing. A capture of a stack also saves `_stack.png`, the brightened view.
 Starting values are in `capture/profiles.py`.

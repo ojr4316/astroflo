@@ -9,7 +9,6 @@ from PIL import Image
 import analyzer as analyzer_mod
 from analyzer import Analyzer
 from feedback.image_feedback import ImagingFeedback, FeedbackResult, OK
-from feedback.metrics.QualityMetric import Metric
 
 TEST_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test_data")
 H, W = 600, 800
@@ -35,7 +34,7 @@ def cloud():  # broad, smooth glow with one hot pixel
 
 
 def dark_sky():
-    """ Sharp stars on a nearly black sky: matches cap on (first) and field blocked """
+    """ Few sharp stars on a black sky """
     return star_field(sky=0, noise=0, stars=6)
 
 
@@ -58,7 +57,7 @@ def fb():
 
 
 @pytest.mark.parametrize("image, expected", [
-    (np.zeros((H, W)), "cap_on"),
+    (np.zeros((H, W)), "blocked"),
     (np.full((H, W), 255.0), "over_exposed"),
     (star_field(sigma=6), "blurred"),
     (cloud(), "ok"),
@@ -70,20 +69,19 @@ def test_classification(fb, image, expected):
 
 
 def test_higher_priority_wins(fb):
-    img = star_field(sigma=6, sky=0, noise=0)
-    fb2 = ImagingFeedback()
-    assert next(r for r in fb2.rules if r.id == "field_blocked").evaluate(
-        {Metric.SNR: fb2.classify(img).metrics["SNR"]})
+    img = star_field(sigma=6)
     assert fb.classify(img).id == "blurred"
+    img[:100, :100] = 255
+    r = fb.classify(img)
+    assert r.id == "over_exposed" and r.metrics["StarWidth"] > 7
 
 
 def test_solving_disproves_warnings(fb):
-    assert fb.classify(dark_sky()).id == fb.classify(dark_sky(), solved=False).id == "cap_on"
-    assert fb.classify(dark_sky(), solved=True).ok
+    black = np.zeros((H, W))
+    assert fb.classify(black).id == fb.classify(black, solved=False).id == "blocked"
+    assert fb.classify(black, solved=True).ok
     blurred = star_field(sigma=6)
     assert fb.classify(blurred, solved=False).id == "blurred" and fb.classify(blurred, solved=True).ok
-    blocked = star_field(sigma=2.5, sky=0, noise=0, stars=300)
-    assert fb.classify(blocked).id == "field_blocked" and fb.classify(blocked, solved=True).ok
     assert fb.classify(np.full((H, W), 255.0), solved=True).id == "over_exposed"
 
 
@@ -105,19 +103,43 @@ def test_defocused_stars_are_blurred(fb, name):
     assert fb.classify(recorded(name, sigma=4), solved=False).id == "blurred"
 
 
+@pytest.mark.parametrize("level,noise", [(0, 0), (0, 1), (2, 1), (4, 2)])
+@pytest.mark.parametrize("shape", [(512, 512), (1080, 1440)])
+def test_black_with_noise_is_blocked(fb, level, noise, shape):
+    image = np.clip(np.random.default_rng(1).normal(level, noise, shape), 0, 255).astype(np.uint8)
+    assert fb.classify(image, solved=False).id == "blocked"
+
+
+def test_recorded_black_frame_is_blocked(fb):
+    assert fb.classify(recorded("image.jpg")).id == "blocked"
+
+
+@pytest.mark.parametrize("name", SHARP)
+def test_dark_sky_with_stars_is_not_blocked(fb, name):
+    for kw in ({}, {"sky": 2}, {"sky": 6}, {"factor": 0.5}):
+        assert fb.classify(recorded(name, **kw), solved=False).id != "blocked", kw
+    assert fb.classify(dark_sky(), solved=False).ok
+
+
+def test_partly_dark_frame_is_not_blocked(fb):
+    image = star_field()
+    image[:, : W * 3 // 4] = 2
+    assert fb.classify(image).id != "blocked"
+
+
 def test_too_few_stars_to_judge(fb):
     assert fb.classify(star_field(sigma=6, stars=2)).metrics["StarWidth"] == 0
 
 
-def test_cap_on_message_and_severity(fb):
+def test_blocked_message_and_severity(fb):
     r = fb.classify(np.zeros((H, W), np.float32))
-    assert (r.message, r.severity) == ("Lens cap on?", "error")
+    assert (r.message, r.severity) == ("Blocked or cap on?", "error")
 
 
 def test_ok_result_has_named_metrics(fb):
     r = fb.classify(star_field().astype(np.float32))
     assert r.ok and r.severity is None
-    assert set(r.metrics) == {"Mean", "StdDev", "Saturated", "StarWidth", "SNR"}
+    assert set(r.metrics) == {"Mean", "StdDev", "Saturated", "StarWidth", "PeakLevel", "SNR"}
     assert all(isinstance(v, float) for v in r.metrics.values())
 
 

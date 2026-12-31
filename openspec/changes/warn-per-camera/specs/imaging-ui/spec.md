@@ -28,8 +28,15 @@ While an image-feedback warning is active for the camera of the open screen, tha
 ## ADDED Requirements
 
 ### Requirement: Finder trouble while imaging
-When the directions on the Imaging screen are out of date and the finder camera has an active warning, the screen's message SHALL name the finder camera and its warning.
+When the Imaging screen has no directions yet or they are out of date, and the finder camera has an active warning, the screen's message SHALL name the finder camera and its warning.
 
 #### Scenario: Finder covered
 - **WHEN** the finder camera is blocked and the last solve is older than 10 seconds
 - **THEN** the Imaging screen's message says that the finder is blocked instead of asking to hold still
+
+### Requirement: Message and warning visible together
+While the strip is shown on the Imaging screen, the screen's message SHALL stay readable.
+
+#### Scenario: Calibrating with a defocused star
+- **WHEN** a calibration is running and the imaging camera is out of focus
+- **THEN** both the calibration progress and the warning are visible

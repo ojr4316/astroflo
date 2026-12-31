@@ -15,6 +15,11 @@ class Screen(ABC):
     def leave(self):
         """ Called when another screen is opened """
 
+    def feedback(self):
+        """ Warning to show along the bottom edge, about the camera this screen is for (default: the finder) """
+        from analyzer import analyzer
+        return analyzer.get_feedback()
+
     @abstractmethod
     def render(self):
         pass

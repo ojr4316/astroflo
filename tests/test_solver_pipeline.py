@@ -181,7 +181,7 @@ def drain(a):
 def test_fake_solve_does_not_hide_warnings(fresh_analyzer):
     ctx = ObservationContext()
     FakeSolver(ctx.solver_state, ctx.telescope_state, delay_s=0).process(np.zeros((100, 100, 3), np.uint8))
-    assert drain(fresh_analyzer).id == "cap_on"
+    assert drain(fresh_analyzer).id == "blocked"
 
 
 def test_measured_before_and_judged_after_the_solve(fresh_analyzer):
@@ -199,7 +199,7 @@ def test_measured_before_and_judged_after_the_solve(fresh_analyzer):
     solver = SlowSolver(ctx.solver_state, ctx.telescope_state)
     black = np.zeros((100, 100, 3), np.uint8)
     solver.process(black)
-    assert measured == [(1, None)] and drain(fresh_analyzer).id == "cap_on"
+    assert measured == [(1, None)] and drain(fresh_analyzer).id == "blocked"
     solver.result = ((1.0, 2.0), 0.0)
     solver.process(black)
     assert drain(fresh_analyzer).ok

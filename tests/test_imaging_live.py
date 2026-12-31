@@ -11,6 +11,7 @@ from capture.detect import detect, reduce_frame
 from capture.guidance import advice, guidance
 from capture.pointing import Calibration
 from capture.preview import brighten
+from feedback.image_feedback import OK, FeedbackResult
 from tests.imaging_sim import CAMERA, M31, SATURN, VEGA, Rig
 
 
@@ -98,10 +99,16 @@ def test_advice(monkeypatch, tmp_path):
     assert tell() == ""
     r.place(-100, 0)
     r.run(6)
-    assert "focus, cap" in tell()
+    assert r.state.get_feedback().id == "blocked" and tell() == ""      # the strip says it
+    r.state.black = False
+    assert "Not seen" in tell()
     r.solving = False
     r.run(11)
     assert "out of date" in tell()
+    trouble = FeedbackResult("over_exposed", "Over-exposed - lower exposure or gain", "warning")
+    assert advice(r.ctx, guidance(r.ctx, r.now), r.now, trouble) == "Finder: over-exposed"
+    assert advice(r.ctx, None, r.now, trouble) == "Finder: over-exposed"
+    assert "out of date" in advice(r.ctx, guidance(r.ctx, r.now), r.now, OK)
     r.ctx.target_state.set_target(None, None, "")
     assert "No target" in tell()
 

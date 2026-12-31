@@ -155,6 +155,31 @@ def detect(reduced: Reduced, time: float = 0.0, ignore: Optional[np.ndarray] = N
                      area > LARGE_FRACTION * reduced.flat.size, time)
 
 
+def star_width(gray: np.ndarray, star: Detection) -> Optional[float]:
+    """
+    Width of a star in full-size pixels at half its height: the narrower way across, so a trail doesn't count.
+    None if it can't be measured: too faint, or cut off by the frame's edge.
+    """
+    r = int(40 + 1.5 * BIN * np.sqrt(star.area))
+    height, width = gray.shape
+    x0, x1 = max(0, int(star.x) - r), min(width, int(star.x) + r)
+    y0, y1 = max(0, int(star.y) - r), min(height, int(star.y) + r)
+    part = cv2.GaussianBlur(gray[y0:y1, x0:x1].astype(np.float32), (0, 0), 1.5)
+    border = np.concatenate([part[0], part[-1], part[:, 0], part[:, -1]])
+    sky = float(np.median(border))
+    noise = 1.4826 * float(np.median(np.abs(border - sky)))
+    peak = float(part.max()) - sky
+    if peak < max(8 * noise, 4.0):
+        return None
+    n, labels, stats, _ = cv2.connectedComponentsWithStats((part - sky > peak / 2).astype(np.uint8))
+    best = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
+    x, y, w, h = stats[best, :4]
+    if x + x0 == 0 or y + y0 == 0 or x + w + x0 == width or y + h + y0 == height:
+        return None
+    outline, _ = cv2.findContours((labels == best).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return float(min(cv2.minAreaRect(outline[0])[1])) + 1
+
+
 class FixedSpots:
     """ Remembers bright spots that stay on the same pixels while the sky moves on: sensor faults, not sky """
 

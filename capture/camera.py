@@ -4,6 +4,7 @@ import cv2
 import datetime
 import threading
 from enum import Enum
+from typing import NamedTuple, Any
 from observation_context import CameraState
 from queue import Queue
 from utils import BASE_DIR
@@ -22,6 +23,11 @@ class ExposureProfile(Enum):
     LONG=1_500_000
     STACK=10_000_000
 
+class Frame(NamedTuple):
+    """ A finder image and the middle of its exposure (time.time()) """
+    image: Any
+    time: float
+
 class Camera(ABC):
 
     def __init__(self, camera_state: CameraState):
@@ -35,6 +41,7 @@ class Camera(ABC):
         os.makedirs(self.save_dir, exist_ok=True)
 
         self.last_metadata = None
+        self.exposure_end = None # set by cameras that do more work after the exposure
         self.queue = Queue()
 
     @abstractmethod
@@ -68,7 +75,8 @@ class Camera(ABC):
         self.start()
         while self.running:
             img = self.capture() # Adds new image to the queue to be processed by the solver/analyzer
-            self.queue.put(img)
+            end = self.exposure_end or time.time()
+            self.queue.put(Frame(img, end - self.camera_state.exposure / 2e6))
             self.camera_state.latest_image = img
             time.sleep(0.01)
         self.stop()

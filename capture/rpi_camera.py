@@ -28,6 +28,7 @@ class RPiCamera(Camera):
         super().capture()
         
         frame = self.picam2.capture_array()
+        self.exposure_end = time.time() # reading the metadata waits for another frame
         self.last_metadata = self.picam2.capture_metadata()            
 
         if self.camera_state.fake_image_test:

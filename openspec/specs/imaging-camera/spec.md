@@ -45,7 +45,7 @@ The system SHALL provide an automatic imaging mode that the user can enable or d
 - **THEN** the system begins evaluating whether to capture on every subsequent cycle
 
 ### Requirement: Automatic capture only while target is in field
-While automatic mode is enabled, the system SHALL capture frames only when the camera is connected, a target is selected, the latest plate solve is no older than 10 seconds, and the target lies within the imaging camera's field of view.
+While automatic mode is enabled, the system SHALL capture frames only when the camera is connected, a target is selected, the latest successful plate solve is no older than 10 seconds, and the target lies within the imaging camera's field of view. The field of view SHALL be the sensor's actual outline including its calibrated offset and rotation. A target detected in the current live image SHALL count as in the field.
 
 #### Scenario: Target in field
 - **WHEN** auto mode is enabled, the camera is connected, and the most recent solve (under 10 s old) places the selected target inside the imaging field of view
@@ -63,6 +63,14 @@ While automatic mode is enabled, the system SHALL capture frames only when the c
 - **WHEN** the most recent successful plate solve is older than 10 seconds
 - **THEN** no automatic frames are saved until a fresh solve confirms the target is in field
 
+#### Scenario: Target beyond the short edge
+- **WHEN** the camera is calibrated and the target is 7' from the field centre in the direction of the sensor's short side
+- **THEN** the target is not in the field and no automatic frames are saved
+
+#### Scenario: Not calibrated
+- **WHEN** the camera is not calibrated
+- **THEN** the target counts as in the field within a circle enclosing the sensor around the solved position
+
 ### Requirement: Automatic mode maximizes frame count
 While the automatic capture conditions hold, the system SHALL capture frames back-to-back, starting the next exposure as soon as the previous frame is read, so that as many frames as possible are taken while the target is in field.
 
@@ -71,7 +79,7 @@ While the automatic capture conditions hold, the system SHALL capture frames bac
 - **THEN** the number of saved frames is approximately the in-field duration divided by the frame time (exposure plus readout), with no deliberate idle delay between frames
 
 ### Requirement: Automatic exposure and gain adjustment
-In automatic mode the system SHALL adjust exposure and gain from the brightness of recent frames, aiming to keep the image neither under- nor over-exposed. It SHALL prefer longer exposure over higher gain, raise gain only when exposure is at its maximum, and keep both within the camera's supported ranges.
+In automatic mode and live view the system SHALL adjust exposure and gain from the brightness of recent frames as measured by the active capture profile, aiming to keep the target neither under- nor over-exposed. It SHALL prefer longer exposure over higher gain, raise gain only when exposure is at the profile's maximum, and keep both within the camera's supported ranges. Values fixed by the user SHALL NOT be adjusted.
 
 #### Scenario: Frame too dark
 - **WHEN** a frame's brightness is below the target range and exposure is below its maximum
@@ -96,6 +104,10 @@ In automatic mode the system SHALL adjust exposure and gain from the brightness 
 #### Scenario: Very dim target (cluster in light-polluted sky)
 - **WHEN** auto mode starts on a dim, background-limited target with short exposure and minimum gain
 - **THEN** exposure is raised to its maximum and gain is then raised until brightness is within range or gain reaches its maximum
+
+#### Scenario: Small bright target on a dark sky (planet)
+- **WHEN** a detected planet covers a tiny part of an otherwise black frame and is saturated
+- **THEN** exposure and gain are reduced from the planet's own brightness, although the frame's median is black
 
 ### Requirement: Measured camera limits
 The system SHALL provide a tool, run on the Pi with the camera attached, that measures the longest effective exposure and highest effective gain, and the camera SHALL use those measured limits instead of the ranges the device reports whenever a measurement is available.
@@ -122,3 +134,21 @@ The system SHALL let the user capture a single frame on demand using the current
 #### Scenario: Manual capture with camera disconnected
 - **WHEN** the user triggers a manual capture and the camera is disconnected
 - **THEN** no file is written and the user is shown that the capture failed
+
+### Requirement: Faint signal is preserved
+The system SHALL set the camera's image controls so that, where the camera allows it, a dark sky is recorded above the lowest output level. The settings SHALL come from a measurement on the device when one exists. A camera without such controls SHALL keep working with its defaults.
+
+#### Scenario: Measured image controls
+- **WHEN** a measurement with image controls exists and the camera connects
+- **THEN** those controls are applied before the first frame
+
+#### Scenario: Control not supported
+- **WHEN** a measured control is not offered by the connected camera
+- **THEN** it is skipped and the camera connects normally
+
+### Requirement: Image control measurement
+The camera measurement tool SHALL also measure, with the telescope capped, which image controls leave the most distinct brightness levels and the fewest pixels at the lowest level, and SHALL report whether faint signal can be recovered by stacking.
+
+#### Scenario: Camera clips dark areas
+- **WHEN** no combination of controls keeps dark pixels above the lowest level
+- **THEN** the tool says that stacking will be of limited use on this camera

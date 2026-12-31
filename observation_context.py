@@ -13,6 +13,7 @@ import astropy.units as u
 import os
 from PIL import Image
 from astronomy.stellarium import StellariumConnection
+from capture.pointing import Calibration, SkyPointing, finder_pixel
 from astropy.time import Time as AstropyTime
 
 # File Locations
@@ -39,11 +40,39 @@ class ImagingState:
     auto_enabled: bool = False
     exposure_us: float = 0.0
     gain: float = 0.0
+    limits: object = None          # ImagingLimits of the connected camera
     target_in_field: bool = False
     frames_saved: int = 0
     last_result: str = ""        # e.g. "Saved", "Failed"
     last_result_time: float = 0.0
     manual_requested: threading.Event = field(default_factory=threading.Event)
+
+    live_view: bool = False        # the Imaging screen is open: keep taking frames
+    profile: str = "star"          # active capture profile (capture/profiles.py)
+    # User choices; None = automatic. Reset by the controller when another target is selected.
+    profile_override: str = None
+    exposure_override: float = None
+    gain_override: float = None
+    stack_override: bool = None
+
+    calibration: Calibration = None        # None: not calibrated
+    calibration_requested: threading.Event = field(default_factory=threading.Event)
+    calibrating: bool = False
+    message: str = ""                      # calibration progress and results
+    message_time: float = 0.0
+
+    preview: object = None                 # latest capture.preview.Preview
+    detection: object = None               # latest capture.detect.Detection of the target, if any
+    last_seen: float = 0.0                 # when anything was last visible in the live view
+    live_since: float = 0.0                # when the live view started for this target
+    captured: object = None                # latest manually captured picture (capture.preview.Preview)
+
+    def set_message(self, message: str):
+        self.message = message
+        self.message_time = time.time()
+
+    def clear_overrides(self):
+        self.profile_override = self.exposure_override = self.gain_override = self.stack_override = None
 
     def set_result(self, result: str):
         self.last_result = result
@@ -97,21 +126,36 @@ class NetworkState:
     def wake(self):
         self._wake.set()
 
-@dataclass
 class TelescopeState:
-    position: tuple = None
-    roll: float = 0.0
-
-    logging: bool = False
-
     stel: StellariumConnection = StellariumConnection()
+
+    def __init__(self):
+        self.pointing = SkyPointing()
+        self.logging = False
+
+    @property
+    def position(self):
+        """ Current (ra, dec), following the sky between solves; None before the first solve """
+        return self.pointing.at(time.time())
+
+    @position.setter
+    def position(self, coordinates):
+        if coordinates is None:
+            self.pointing.fix = None
+        else:
+            self.pointing.set(coordinates[0], coordinates[1], self.roll)
+
+    @property
+    def roll(self) -> float:
+        fix = self.pointing.fix
+        return 0.0 if fix is None else fix.roll
 
     def is_solved(self):
         return self.position is not None
 
-    def solve_result(self, coordinates: tuple, roll: float = 0.0):
-        self.position = coordinates
-        self.roll = roll
+    def solve_result(self, coordinates: tuple, roll: float = 0.0, t: float = None):
+        """ t: when the solved image was exposed (default: now) """
+        self.pointing.add_solve(coordinates[0], coordinates[1], roll, time.time() if t is None else t)
         self._log_coordinates()
         self.stel.update_position(coordinates[0], coordinates[1])
 
@@ -120,14 +164,6 @@ class TelescopeState:
             with open(coordinate_log, "a", encoding="utf-8") as f:
                 log = f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} - {self.position}\n"
                 f.write(log)
-
-    def sky_drift(self, t=1):
-        if self.position == None:
-            return
-        ra, dec = self.position
-        ra_offset = (15 * np.cos(dec)) * t / (60*60) # Sky Drift, scaled by time, to hours
-        new_ra = ra + ra_offset
-        self.position = (new_ra, dec)
 
 @dataclass
 class TelescopeOptics:
@@ -160,7 +196,7 @@ def load_target_pixel():
 class SolverState:
     fov: float = 21.0
     target_pixel: ClassVar[tuple] = load_target_pixel()
-    last_solved: float = time.time()
+    last_solved: float = 0.0  # exposure time of the last successfully solved image
     
     def save_offset(self, offset):
         self.target_pixel = offset
@@ -178,23 +214,48 @@ class TargetState:
     ra: float = None
     dec: float = None
     catalog_filter: CatalogType = CatalogType.STARS
+    kind: str = "star"      # moon, planet, star, cluster, galaxy or nebula
+    moving: bool = False    # solar-system object: position changes (see refresh)
+    revision: int = 0       # changes when a different target is selected
 
     def has_target(self):
         return self.ra is not None and self.dec is not None
 
-    def set_target(self, ra: float, dec: float, name: str = None):
+    def set_target(self, ra: float, dec: float, name: str = None, kind: str = None, moving: bool = False):
+        same = name == self.name and (moving or (ra, dec) == (self.ra, self.dec))
         self.ra = ra
         self.dec = dec
         self.name = name
+        self.kind = kind or "star"
+        self.moving = bool(moving)
+        if not same:
+            self.revision += 1
+
+    def refresh(self, catalog):
+        """ Follow a solar-system target; keeps the position if the catalog has none """
+        name, revision = self.name, self.revision
+        if not self.moving or not self.has_target():
+            return
+        current = catalog.current_solar_position(name)
+        if current and revision == self.revision:
+            self.ra, self.dec = current["RAdeg"], current["DEdeg"]
 
 
 @dataclass
 class Environment:
     timescale = load.timescale()
-    time: Time = timescale.now()
     min_visible_altitude: float = 20.0
     astropy_location = EarthLocation(lat=rochesterLat*u.deg, lon=rochesterLong*u.deg, height=rochesterElevation*u.m)
     skyfield_location = wgs84.latlon(rochesterLat, rochesterLong, rochesterElevation)
+
+    @property
+    def time(self) -> Time:
+        """ The current time. Kept for a second, as skyfield caches slow calculations per Time object. """
+        now = time.time()
+        cached = getattr(self, "_time", None)
+        if cached is None or not 0 <= now - cached[0] < 1:
+            cached = self._time = (now, self.timescale.now())
+        return cached[1]
 
     def astropy_time(self):
         return AstropyTime(self.time.tt, format='jd', scale='tt')
@@ -234,6 +295,12 @@ class ObservationContext:
             self.camera_state.fake_image_test = settings.finder_camera.fake_image_test
             self.solver_state.fov = settings.solver.fov
             self.telescope_state.logging = settings.integrations.coordinate_logging
+            self.telescope_state.pointing.drift = settings.integrations.sky_drift
+
+            guide = settings.imaging_guide
+            self.imaging_state.calibration = Calibration(
+                guide.offset_x, guide.offset_y, guide.rotation, guide.mirrored, guide.finder_pixel
+            ) if guide.calibrated_at else None
 
             loc = settings.location
             self.environment.set_location(loc.latitude, loc.longitude, loc.elevation)

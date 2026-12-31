@@ -26,7 +26,7 @@ def make(ctx, tmp_path, scene_brightness=5_000, **kw):
 
 def files(tmp_path, sub):
     d = os.path.join(str(tmp_path), sub)
-    return sorted(os.listdir(d)) if os.path.isdir(d) else []
+    return sorted(f for f in os.listdir(d) if f.endswith(".png")) if os.path.isdir(d) else []
 
 
 def test_field_radius_for_1200mm():

@@ -1,4 +1,8 @@
-""" Writes imaging camera frames to saves/<target>/<timestamp>.png """
+"""
+Writes imaging camera frames to saves/<target>/<timestamp>.png, with the capture details in <timestamp>.json
+and, for manual captures of a stacked view, <timestamp>_stack.png
+"""
+import json
 import os
 import re
 import datetime
@@ -47,11 +51,24 @@ class ImageStore:
             n += 1
         return path
 
-    def save(self, frame: np.ndarray, target: Optional[str], now: Optional[datetime.datetime] = None) -> str:
-        """ Save an RGB (or grayscale) frame losslessly. Returns the written path. Raises IOError on failure. """
+    def save(self, frame: np.ndarray, target: Optional[str], now: Optional[datetime.datetime] = None,
+             details: Optional[dict] = None, stack: Optional[np.ndarray] = None) -> str:
+        """
+        Save an RGB (or grayscale) frame losslessly. Returns the written path. Raises IOError on failure.
+        Problems with the extra files (details, stack) are only reported.
+        """
         path = self.path_for(target, now)
         if frame.ndim == 3 and frame.shape[2] == 3:
             frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         if not cv2.imwrite(path, frame, [cv2.IMWRITE_PNG_COMPRESSION, 1]):
             raise IOError(f"Failed to write {path}")
+        stem = os.path.splitext(path)[0]
+        try:
+            if details is not None:
+                with open(stem + ".json", "w", encoding="utf-8") as f:
+                    json.dump(details, f, indent=2)
+            if stack is not None and not cv2.imwrite(stem + "_stack" + EXTENSION, stack):
+                print(f"Failed to write the stacked view of {path}")
+        except (OSError, TypeError, ValueError, cv2.error) as e:
+            print(f"Failed to write the details of {path}: {e}")
         return path

@@ -70,6 +70,7 @@ class SV105Camera(ImagingCamera):
 
             self._load_controls(measured, fourcc, width, height)
             self._enable_manual_exposure()
+            self._apply_image_controls(measured.get("image_controls") or {})
             self.configure(self.exposure_us, self.gain)
 
             ok, _ = cap.read()
@@ -128,6 +129,19 @@ class SV105Camera(ImagingCamera):
             v4l2_util.set_ctrls(self.device, **values)
         else:
             self.cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)  # V4L2 backend: 1 = manual
+
+    def _apply_image_controls(self, controls: dict):
+        """ Measured brightness/gamma/... settings that keep faint signal (tools/sv105_probe.py --dark) """
+        for name, value in controls.items():
+            if not self.use_v4l2_ctl or name not in self.ctrls:
+                print(f"SV105: image control '{name}' not available, skipped")
+                continue
+            info = self.ctrls[name]
+            value = min(info.get("max", value), max(info.get("min", value), value))
+            try:
+                v4l2_util.set_ctrls(self.device, **{name: value})
+            except Exception as e:
+                print(f"SV105: could not set {name}={value} ({e})")
 
     def is_connected(self) -> bool:
         return self.cap is not None and self.device is not None and os.path.exists(self.device)

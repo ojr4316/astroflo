@@ -1,16 +1,18 @@
 """ Finder frames -> solver -> telescope position, with the fake solver (everywhere) and tetra3 (optional) """
 import os
 import threading
+import time
 from queue import Queue
 
 import pytest
 
 import backends
+from capture.camera import Frame
 from capture.fake_camera import ImageFolderCamera
 from config import Settings
 from observation_context import ObservationContext
 from solve.fake_solver import FakeSolver, pleiades
-from utils import haversine_dist
+from utils import haversine_dist, sky_offset
 
 import numpy as np
 
@@ -69,8 +71,47 @@ def test_failed_solve_keeps_previous_position():
             return None
     ctx = ObservationContext()
     ctx.telescope_state.position = (1.0, 2.0)
+    ctx.solver_state.last_solved = 123.0
     NoSolve(ctx.solver_state, ctx.telescope_state).process(np.zeros((2, 2, 3), np.uint8))
     assert ctx.telescope_state.position == (1.0, 2.0)
+    assert ctx.solver_state.last_solved == 123.0  # a failed attempt doesn't make the position fresh
+
+
+def test_slow_solver_uses_newest_frame():
+    ctx = ObservationContext()
+    stop, queue, solved = threading.Event(), Queue(), []
+
+    class Slow(FakeSolver):
+        def solve(self, image):
+            solved.append((int(image[0, 0, 0]), queue.qsize()))
+            stop.wait(0.09)
+            return super().solve(image)
+
+    solver = Slow(ctx.solver_state, ctx.telescope_state, delay_s=0)
+    thread = threading.Thread(target=solver.solver, args=(queue, stop), daemon=True)
+    thread.start()
+    for i in range(30):  # three times faster than solving
+        queue.put(Frame(np.full((2, 2, 3), i, np.uint8), 1000.0 + i))
+        stop.wait(0.03)
+    stop.wait(0.2)
+    stop.set()
+    thread.join(timeout=2)
+    assert [n for _, n in solved] == [0] * len(solved)  # nothing newer was waiting
+    assert solved[-1][0] == 29 and len(solved) < 20
+    assert ctx.solver_state.last_solved == 1029.0  # exposure time, not solve time
+
+
+def test_capturer_stamps_middle_of_exposure():
+    ctx = ObservationContext()
+    ctx.camera_state.exposure = 400_000
+    camera = ImageFolderCamera(ctx.camera_state, TEST_DATA, simulate_exposure=False)
+    thread = threading.Thread(target=camera.capturer, daemon=True)
+    thread.start()
+    frame = camera.queue.get(timeout=5)
+    age = time.time() - frame.time
+    camera.running = False
+    thread.join(timeout=2)
+    assert 0.2 <= age < 0.4
 
 
 @pytest.mark.requires_tetra3
@@ -94,6 +135,24 @@ def test_tetra3_vega_field_contains_vega():
     camera.running = True
     coords, _ = Tetra3Solver(ctx.solver_state, ctx.telescope_state).solve(camera.capture())
     assert deg_between(coords, (279.234, 38.784)) < 8  # inside the ~17 deg field
+
+
+@pytest.mark.requires_tetra3
+@pytest.mark.parametrize("name", ["vega_focus.jpg", "test.jpg"])  # finder rolls of about 64 and 298 degrees
+def test_directions_match_the_solved_image(name):
+    """ Web and Navigation directions point to where the stars are in the recorded image """
+    from PIL import Image
+    from tetra3 import Tetra3
+    from astronomy.starfield import project_to_view
+    image = Image.open(os.path.join(TEST_DATA, name)).convert("L")
+    r = Tetra3().solve_from_image(image, fov_estimate=21, fov_max_error=10, return_matches=True)
+    w, h = image.size
+    px_per_deg = w / 2 / np.degrees(np.tan(np.radians(r["FOV"] / 2)))
+    for (row, col), star in zip(r["matched_centroids"], r["matched_stars"]):
+        seen = np.array([col - w / 2, h / 2 - row]) / px_per_deg
+        assert np.hypot(*(sky_offset(r["RA"], r["Dec"], star[0], star[1], r["Roll"]) - seen)) < 0.15
+        nav = project_to_view([{"RAdeg": star[0], "DEdeg": star[1]}], r["RA"], r["Dec"], 1, r["Roll"], False)[0]
+        assert np.hypot(nav["x"] - seen[0], nav["y"] - seen[1]) < 0.15
 
 
 @pytest.mark.requires_tetra3

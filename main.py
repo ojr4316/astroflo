@@ -16,9 +16,9 @@ import threading
 import time
 
 import backends
-from observation_context import ObservationContext, TelescopeState, TargetState
+from observation_context import ObservationContext, TargetState
 from hardware.ui import UIManager
-from astronomy.catalog import Catalog
+from astronomy.catalog import Catalog, kind_of_row
 from astronomy.starfield import StarfieldRenderer
 from analyzer import analyzer
 from config import SettingsStore
@@ -27,14 +27,14 @@ from capture.imaging import ImagingController
 from network.controller import NetworkController
 from capture.remote_imaging import ImagingController as RemoteImagingController
 
-drift_field = True
+TARGET_REFRESH_S = 30.0
 
 
 def try_set_target(catalog: Catalog, target_state: TargetState, name: str):
     target = catalog.search_by_name(name, False)
     if len(target) > 0:
         target = target[0]
-        target_state.set_target(target['RAdeg'], target['DEdeg'], target['Name'])
+        target_state.set_target(target['RAdeg'], target['DEdeg'], target['Name'], kind_of_row(target))
         print(f"Target set to {target['Name']} at RA: {target['RAdeg']}, DEC: {target['DEdeg']}")
     else:
         print(f"Target '{name}' not found in catalog.")
@@ -43,25 +43,22 @@ def try_set_target(catalog: Catalog, target_state: TargetState, name: str):
 def try_set_planet(catalog: Catalog, target_state: TargetState, name: str):
     planet = catalog.get_current_position(name)
     if planet:
-        target_state.set_target(planet['RAdeg'], planet['DEdeg'], planet['Name'])
+        target_state.set_target(planet['RAdeg'], planet['DEdeg'], planet['Name'], planet['kind'], moving=True)
         print(f"Target set to {planet['Name']} at RA: {planet['RAdeg']}, DEC: {planet['DEdeg']}")
     else:
         print(f"Planet '{name}' not found in catalog.")
 
 
-last_time = None
-def running(telescope_state: TelescopeState):
-    global last_time
-    now = time.perf_counter()
-    delta = now - last_time if last_time is not None else 0
-    last_time = now
-    if drift_field:
-        telescope_state.sky_drift(delta)
-    time.sleep(0.05)
+def refresh_targets(target_state: TargetState, catalog: Catalog, stop_event):
+    """ Thread: keep a solar-system target's position current """
+    while not stop_event.wait(TARGET_REFRESH_S):
+        try:
+            target_state.refresh(catalog)
+        except Exception as e:
+            print(f"Target position update failed: {e}")
 
 
 def start_web(ctx, settings, catalog, camera, ui, starfield):
-    global drift_field
     try:
         from web.server import Services, start_web_server
     except ImportError as e:
@@ -77,13 +74,9 @@ def start_web(ctx, settings, catalog, camera, ui, starfield):
             meta.update(ra=float(ts.position[0]), dec=float(ts.position[1]))
         return store.save(image, "imaging", meta, save_fits=settings.settings.imaging_camera.save_fits)
 
-    def on_settings_changed(s):
-        global drift_field
-        drift_field = s.integrations.sky_drift
-
     svc = Services(ctx=ctx, settings=settings, store=store, imaging=RemoteImagingController(on_imaging_frame),
                    catalog=catalog, finder=camera, ui=ui, starfield=starfield, analyzer=analyzer,
-                   stellarium=ctx.telescope_state.stel, on_settings_changed=on_settings_changed)
+                   stellarium=ctx.telescope_state.stel)
     start_web_server(svc)
     return svc
 
@@ -107,7 +100,6 @@ def start_thread(threads, target, *args, name=None):
 
 
 def main(argv=None) -> int:
-    global drift_field
     args = parse_args(argv)
 
     settings = SettingsStore(args.settings) if args.settings else SettingsStore()
@@ -123,7 +115,6 @@ def main(argv=None) -> int:
 
     ctx = ObservationContext()
     ctx.apply_settings(settings.settings)
-    drift_field = settings.settings.integrations.sky_drift
     ctx.telescope_state.stel.port = settings.settings.integrations.stellarium_port
     catalog = Catalog(ctx.environment)
 
@@ -153,11 +144,12 @@ def main(argv=None) -> int:
     start_thread(threads, ui.draw_screen, name="ui-draw")
     start_thread(threads, ui.handle_input, name="ui-input")
     start_thread(threads, analyzer.process, name="analyzer")
+    start_thread(threads, refresh_targets, ctx.target_state, catalog, stop_event, name="target-refresh")
 
     imaging_camera = build("imaging_camera")
     imaging = None
     if imaging_camera is not None:
-        imaging = ImagingController(imaging_camera, ctx)
+        imaging = ImagingController(imaging_camera, ctx, settings=settings)
         start_thread(threads, imaging.run, name="imaging")
 
     network = NetworkController(build("network"), ctx.network_state, settings)
@@ -173,7 +165,7 @@ def main(argv=None) -> int:
     deadline = None if args.duration is None else time.monotonic() + args.duration
     try:
         while deadline is None or time.monotonic() < deadline:
-            running(ctx.telescope_state)
+            time.sleep(0.05)
     except KeyboardInterrupt:
         print("Interrupted")
     finally:

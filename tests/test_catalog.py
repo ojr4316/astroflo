@@ -57,3 +57,32 @@ def test_planets_with_real_ephemeris(monkeypatch, stars):
     assert {"MOON", "SUN", "MARS"} <= set(cat.get_current_positions())  # all positions, visible or not
     for target in cat.get_solar_system():  # only what is above the horizon now
         assert target["is_planet"] and 0 <= target["RAdeg"] < 360
+
+
+def test_all_messier_objects_have_a_kind(stars):
+    assert set(catalog_mod.MESSIER_KINDS) == {f"M{n}" for n in range(1, 111)}
+    assert sum(len(v) for v in catalog_mod._MESSIER.values()) == 110  # none listed twice
+    rows = [r for r in stars["TYC"].astype(str) if r.startswith("M")]
+    assert {r.strip() for r in rows} == set(catalog_mod.MESSIER_KINDS)
+
+
+def test_target_kinds(monkeypatch, stars, tmp_path):
+    cat = make_catalog(monkeypatch, stars, str(tmp_path / "none.bsp"))
+    assert cat.find_kind("SATURN") == ("planet", True)
+    assert cat.find_kind("Moon") == ("moon", True)
+    assert cat.find_kind("Andromeda Galaxy") == cat.find_kind("m31") == ("galaxy", False)
+    assert cat.find_kind("M13") == ("cluster", False)
+    assert cat.find_kind("M42") == ("nebula", False)
+    assert cat.find_kind("Vega") == cat.find_kind("RA 1 Dec 2") == cat.find_kind("--") == ("star", False)
+
+
+def test_target_lists_carry_the_kind(monkeypatch, stars, tmp_path):
+    cat = make_catalog(monkeypatch, stars, str(tmp_path / "none.bsp"))
+    cat.env.min_visible_altitude = -91
+    dsos = {t["Name"]: t["kind"] for t in cat.get_dsos(15)}
+    assert dsos["Andromeda Galaxy"] == "galaxy" and dsos["Hercules Cluster"] == "cluster"
+    assert {t["kind"] for t in cat.get_bright_stars(2)} == {"star"}
+    monkeypatch.setattr(cat, "get_current_positions", lambda: {
+        "SATURN": {"RAdeg": 1.0, "DEdeg": 2.0, "kind": "planet"}, "MOON": {"RAdeg": 1.0, "DEdeg": 2.0, "kind": "moon"}})
+    assert {t["Name"]: (t["kind"], t["moving"]) for t in cat.get_solar_system()} == {
+        "SATURN": ("planet", True), "MOON": ("moon", True)}

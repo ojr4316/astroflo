@@ -127,11 +127,19 @@ def test_settings_wifi_toggle(sim_ui):
 
 def test_imaging_auto_toggle(sim_ui):
     assert go(sim_ui, "R R A") == ScreenState.IMAGING
-    screen = sim_ui.current_screen()
     before = sim_ui.context.imaging_state.auto_enabled
-    screen.selected = type(screen).AUTO
-    go(sim_ui, "A")
+    go(sim_ui, "C")
     assert sim_ui.context.imaging_state.auto_enabled != before
+
+
+def test_imaging_settings_and_capture(sim_ui):
+    go(sim_ui, "R R A")
+    state = sim_ui.context.imaging_state
+    go(sim_ui, "L U")  # second setting, next value
+    assert state.profile_override == "moon"
+    go(sim_ui, "A")
+    assert state.manual_requested.is_set()
+    assert go(sim_ui, "B") == ScreenState.MAIN_MENU and not state.live_view
 
 
 def test_input_thread_processes_events(sim_ui):

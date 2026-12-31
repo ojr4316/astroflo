@@ -1,11 +1,17 @@
 """ Image feedback classification and analyzer feedback state """
+import os
+
+import cv2
 import numpy as np
 import pytest
+from PIL import Image
 
 import analyzer as analyzer_mod
 from analyzer import Analyzer
 from feedback.image_feedback import ImagingFeedback, FeedbackResult, OK
+from feedback.metrics.QualityMetric import Metric
 
+TEST_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test_data")
 H, W = 600, 800
 Y, X = np.mgrid[0:H, 0:W]
 
@@ -14,24 +20,36 @@ def blob(cx, cy, sigma, amp):
     return amp * np.exp(-((X - cx) ** 2 + (Y - cy) ** 2) / (2 * sigma ** 2))
 
 
-def star_field():
+def star_field(sigma=1.5, sky=50.0, noise=3, stars=40):
     rng = np.random.default_rng(0)
-    img = np.full((H, W), 50.0) + rng.normal(0, 3, (H, W))
-    for sx, sy in rng.integers(20, 580, (40, 2)):
-        img += blob(sx, sy, 1.5, 200)
+    img = np.full((H, W), sky) + rng.normal(0, noise, (H, W))
+    for sx, sy in rng.integers(20, 580, (stars, 2)):
+        img += blob(sx, sy, sigma, 200)
     return np.clip(img, 0, 255)
 
 
-def defocused():  # broad, smooth glow with one hot pixel; bright enough to not be "blocked"
+def cloud():  # broad, smooth glow with one hot pixel
     img = blob(400, 300, 400, 100) + 20
     img[10, 10] = 255
     return img
 
 
-def defocused_and_blocked():  # smooth and mostly dark: matches both blur and field-blocked
-    img = blob(0, 0, 250, 80)
-    img[300, 400] = 255
-    return img
+def dark_sky():
+    """ Sharp stars on a nearly black sky: matches cap on (first) and field blocked """
+    return star_field(sky=0, noise=0, stars=6)
+
+
+def recorded(name, sky=0, factor=1.0, sigma=0):
+    """ Test image as the analyzer gets it, with a darker sky, shorter exposure or blur """
+    img = np.array(Image.open(os.path.join(TEST_DATA, name)).convert("L"))
+    if max(img.shape) > 512:
+        img = cv2.resize(img, (512, 512), interpolation=cv2.INTER_AREA)
+    if sigma:
+        img = cv2.GaussianBlur(img, (0, 0), sigma)
+    return (np.clip(img.astype(float) - sky, 0, 255) * factor).astype(np.uint8)
+
+
+SHARP = ["vega_focus.jpg", "test.jpg", "bright_sky.jpg", "output_0.jpg", "output_30s.jpg", "out_of_focus.jpg"]
 
 
 @pytest.fixture(scope="module")
@@ -42,13 +60,53 @@ def fb():
 @pytest.mark.parametrize("image, expected", [
     (np.zeros((H, W)), "cap_on"),
     (np.full((H, W), 255.0), "over_exposed"),
-    (defocused(), "blurred"),
-    (defocused_and_blocked(), "blurred"),  # higher priority wins
+    (star_field(sigma=6), "blurred"),
+    (cloud(), "ok"),
     (star_field(), "ok"),
 ])
 def test_classification(fb, image, expected):
     result = fb.classify(image.astype(np.float32))
     assert result.id == expected
+
+
+def test_higher_priority_wins(fb):
+    img = star_field(sigma=6, sky=0, noise=0)
+    fb2 = ImagingFeedback()
+    assert next(r for r in fb2.rules if r.id == "field_blocked").evaluate(
+        {Metric.SNR: fb2.classify(img).metrics["SNR"]})
+    assert fb.classify(img).id == "blurred"
+
+
+def test_solving_disproves_warnings(fb):
+    assert fb.classify(dark_sky()).id == fb.classify(dark_sky(), solved=False).id == "cap_on"
+    assert fb.classify(dark_sky(), solved=True).ok
+    blurred = star_field(sigma=6)
+    assert fb.classify(blurred, solved=False).id == "blurred" and fb.classify(blurred, solved=True).ok
+    blocked = star_field(sigma=2.5, sky=0, noise=0, stars=300)
+    assert fb.classify(blocked).id == "field_blocked" and fb.classify(blocked, solved=True).ok
+    assert fb.classify(np.full((H, W), 255.0), solved=True).id == "over_exposed"
+
+
+@pytest.mark.parametrize("name", SHARP)
+def test_sharp_stars_are_not_blurred(fb, name):
+    """ out_of_focus.jpg is sharp despite its name, and contains the Moon """
+    rng = np.random.default_rng(1)
+    for kw in ({}, {"sky": 1}, {"sky": 4}, {"sky": 12}, {"factor": 0.5}, {"factor": 0.3}):
+        r = fb.classify(recorded(name, **kw), solved=False)
+        assert r.id != "blurred" and r.metrics["StarWidth"] < 6, kw
+    image = recorded(name)
+    for noise in (2, 6):
+        r = fb.classify(np.clip(image + rng.normal(0, noise, image.shape), 0, 255).astype(np.uint8), solved=False)
+        assert r.metrics["StarWidth"] < 6
+
+
+@pytest.mark.parametrize("name", ["vega_focus.jpg", "test.jpg", "output_0.jpg", "out_of_focus.jpg"])
+def test_defocused_stars_are_blurred(fb, name):
+    assert fb.classify(recorded(name, sigma=4), solved=False).id == "blurred"
+
+
+def test_too_few_stars_to_judge(fb):
+    assert fb.classify(star_field(sigma=6, stars=2)).metrics["StarWidth"] == 0
 
 
 def test_cap_on_message_and_severity(fb):
@@ -59,7 +117,7 @@ def test_cap_on_message_and_severity(fb):
 def test_ok_result_has_named_metrics(fb):
     r = fb.classify(star_field().astype(np.float32))
     assert r.ok and r.severity is None
-    assert set(r.metrics) == {"Mean", "StdDev", "Saturated", "Sharpness", "SNR"}
+    assert set(r.metrics) == {"Mean", "StdDev", "Saturated", "StarWidth", "SNR"}
     assert all(isinstance(v, float) for v in r.metrics.values())
 
 
@@ -68,7 +126,7 @@ def test_rules_have_unique_ids_and_priorities(fb):
     assert len({r.priority for r in fb.rules}) == len(fb.rules)
 
 
-WARN = FeedbackResult("blurred", "Out of focus", "warning", {"Sharpness": 0.001})
+WARN = FeedbackResult("blurred", "Out of focus", "warning", {"StarWidth": 0.001})
 
 
 def test_feedback_before_first_frame():
@@ -81,7 +139,7 @@ def test_ok_frame_clears_warning():
     a = Analyzer()
     a.set_feedback(WARN)
     assert a.get_feedback() is WARN
-    a.set_feedback(FeedbackResult("ok", "OK", None, {"Sharpness": 0.1}))
+    a.set_feedback(FeedbackResult("ok", "OK", None, {"StarWidth": 0.1}))
     assert a.get_feedback().ok
 
 

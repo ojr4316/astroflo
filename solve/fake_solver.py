@@ -21,6 +21,8 @@ c = (17.15721, -5.3056)
 class FakeSolver(Solver):
     """ Always "solves" to a fixed sky position (default: Pleiades), or to where a simulated telescope points """
 
+    is_real = False
+
     def __init__(self, solver_state: SolverState, telescope_state: TelescopeState, target=pleiades,
                  roll: float = 0.0, delay_s: float = 0.3, telescope=None, follow=None):
         """ telescope: capture.sim_sky.SimulatedTelescope; follow(t): called before each solve to move it """

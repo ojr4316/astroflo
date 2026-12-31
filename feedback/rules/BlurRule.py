@@ -5,10 +5,11 @@ class BlurRule(ClassificationRule):
     id = "blurred"
     message = "Out of focus"
     severity = "warning"
+    disproved_by_solve = True
 
-    def __init__(self, sharpness_threshold = 0.005, priority: int = 10):
+    def __init__(self, max_star_width: float = 7.0, priority: int = 10):
         super().__init__(priority)
-        self.sharpness_threshold = sharpness_threshold
+        self.max_star_width = max_star_width
 
     def evaluate(self, metrics: dict) -> bool:
-        return metrics.get(Metric.SHARPNESS, float('inf')) < self.sharpness_threshold
+        return metrics.get(Metric.STAR_WIDTH, 0) > self.max_star_width

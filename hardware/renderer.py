@@ -210,28 +210,23 @@ def wrap_text(text: str, max_width: int = WIDTH - 24) -> list:
 
 
 def render_button_panel(title: str, buttons: list, selected_idx: int, lines: list) -> Image.Image:
-    """ Title, a row of buttons (index 0 is "< Back") and status text lines underneath. """
+    """ Title, up to three rows of buttons (index 0 is "< Back") and up to eight status lines underneath. """
     img = Image.new("RGB", (WIDTH, HEIGHT), COLOR_BLACK)
     draw = ImageDraw.Draw(img)
 
-    back_rect = [10, 10, 70, 40]
-    draw.rounded_rectangle(back_rect, radius=8, fill=BTN_SELECTED_COLOR if selected_idx == 0 else BTN_COLOR)
-    draw.text((20, 18), "< Back", font=small_font, fill=COLOR_WHITE)
-    draw.text((85, 12), title, font=large_font, fill=COLOR_WHITE)
+    draw.rounded_rectangle((10, 6, 70, 34), radius=8, fill=BTN_SELECTED_COLOR if selected_idx == 0 else BTN_COLOR)
+    draw.text((40, 20), "< Back", font=small_font, fill=COLOR_WHITE, anchor="mm")
+    draw.text((85, 20), title, font=large_font, fill=COLOR_WHITE, anchor="lm")
 
-    y = 52
-    btn_height = 34
+    y = 41
     for idx, label in enumerate(buttons, start=1):
-        rect = [20, y, WIDTH - 20, y + btn_height]
-        draw.rounded_rectangle(rect, radius=8, fill=BTN_SELECTED_COLOR if idx == selected_idx else BTN_COLOR)
-        bbox = draw.textbbox((0, 0), str(label), font=font)
-        w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-        draw.text((WIDTH // 2 - w // 2, y + (btn_height - h) // 2), str(label), font=font, fill=COLOR_WHITE)
-        y += btn_height + 8
+        draw.rounded_rectangle((12, y, WIDTH - 12, y + 24), radius=7, fill=BTN_SELECTED_COLOR if idx == selected_idx else BTN_COLOR)
+        draw.text((WIDTH // 2, y + 12), str(label), font=font, fill=COLOR_WHITE, anchor="mm")
+        y += 28
 
     for text in lines:
         draw.text((12, y), text, font=small_font, fill=COLOR_WHITE)
-        y += 16
+        y += 14
 
     return _transform(img)
 

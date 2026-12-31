@@ -1,6 +1,7 @@
 """ Web control API tests — run with: pytest tests/test_web.py """
 import os
 import sys
+import threading
 import time
 import numpy as np
 import pytest
@@ -272,3 +273,17 @@ def test_network_mode_change_requests_switch(env):
     client.put("/api/settings", json={"network": {"mode": "unmanaged"}})
     assert net.wait_request(0) == "unmanaged"
     assert client.put("/api/settings", json={"network": {"mode": "mesh"}}).status_code == 422
+
+
+def test_finder_exposure_is_saved_and_requested(env):
+    client, svc = env
+    threads = threading.active_count()
+    cam = svc.ctx.camera_state
+    assert client.post("/api/finder/camera", json={"exposure_us": 750_000}).json() == {"exposure_us": 750_000, "gain": 16.0}
+    assert cam.requested == (750_000, 16.0) and cam.applying and cam.exposure == 600_000
+    assert client.put("/api/settings", json={"finder_camera": {"gain": 4}}).status_code == 200
+    assert cam.requested == (750_000, 4.0) and svc.settings.settings.finder_camera.exposure_us == 750_000
+    assert client.get("/api/state").json()["finder_camera"]["gain"] == 4.0
+    cam.request(300_000, 2)  # changed on the device
+    assert client.get("/api/state").json()["finder_camera"]["exposure_us"] == 300_000
+    assert threading.active_count() <= threads

@@ -5,6 +5,16 @@ import cv2
 from queue import Queue
 from feedback.image_feedback import ImagingFeedback, FeedbackResult, OK
 from PIL import Image
+from typing import Any, NamedTuple, Optional
+
+class Measure(NamedTuple):
+    """ Queue item: update the focus and background measurements """
+    image: Any
+
+class Classify(NamedTuple):
+    """ Queue item: update the feedback. solved: result of plate solving, None if unknown """
+    image: Any
+    solved: Optional[bool]
 
 class Analyzer:
     def __init__(self):
@@ -13,6 +23,7 @@ class Analyzer:
 
         self.background_levels = []
         self.noise_levels = []
+        self.fwhm = None        # latest frame, None without a star
         self.fwhm_values = []
         self.lowest_fwhm = float('inf')
 
@@ -53,9 +64,9 @@ class Analyzer:
         return background, noise
 
     def _limit_values(self, max_idx: int = 100):
-        self.background_levels = self.background_levels[:max_idx]
-        self.noise_levels = self.noise_levels[:max_idx]
-        self.fwhm_values = self.fwhm_values[:max_idx]
+        self.background_levels = self.background_levels[-max_idx:]
+        self.noise_levels = self.noise_levels[-max_idx:]
+        self.fwhm_values = self.fwhm_values[-max_idx:]
 
     def add_image(self, image):
         image = np.array(image)
@@ -66,9 +77,10 @@ class Analyzer:
         
         bg, noise = self.calculate_background_cheap(image)
         
-        clean = (image-bg).clip(0)
-
-        self.calculate_fwhm_radial(clean)
+        self.fwhm = self.measure_fwhm(image)
+        if self.fwhm is not None:
+            self.fwhm_values.append(self.fwhm)
+            self.lowest_fwhm = min(self.lowest_fwhm, self.fwhm)
 
         self._limit_values()
 
@@ -80,84 +92,30 @@ class Analyzer:
         brightest_pixel = np.unravel_index(np.argmax(blurred), blurred.shape)
         return brightest_pixel, brightest_value
     
-    def calculate_fwhm_radial(self, image):
-        loc, val = self.find_brightest(image)
-        y, x = loc
-        half_max = val / 2.0
-        radius = 0
+    def without_sky(self, image):
+        """ Gray image minus the large-scale sky brightness (glow, vignetting), so the brightest spot is a star """
+        image = np.asarray(image, dtype=np.float32)
+        small = cv2.resize(image, (64, 64), interpolation=cv2.INTER_AREA)
+        sky = cv2.medianBlur(np.clip(small, 0, 255).astype(np.uint8), 25).astype(np.float32)
+        return image - cv2.resize(sky, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_LINEAR)
 
-        # Crop around brightest pixel
-        half_size = 40
-        y_min, y_max = max(0, y-half_size), min(image.shape[0], y+half_size)
-        x_min, x_max = max(0, x-half_size), min(image.shape[1], x+half_size)
-        cropped_image = image[y_min:y_max, x_min:x_max]
+    def measure_fwhm(self, image):
+        """
+        Width in pixels at half height of the brightest star, None if nothing stands out.
+        Smaller is sharper. This is the star that the Focus screen shows.
+        """
+        above = self.without_sky(image)
+        loc, peak = self.find_brightest(above)
+        smooth = cv2.GaussianBlur(above, (5, 5), 0)  # like find_brightest
+        noise = 1.4826 * np.median(np.abs(smooth - np.median(smooth)))
+        if peak < max(7 * noise, 3.0):
+            return None
+        _, labels = cv2.connectedComponents((smooth > peak / 2).astype(np.uint8))
+        return float(2 * np.sqrt((labels == labels[loc]).sum() / np.pi))
 
-        # Calculate radial profile
-        center_y, center_x = cropped_image.shape[0] // 2, cropped_image.shape[1] // 2
-        y_indices, x_indices = np.indices(cropped_image.shape)
-        radii = np.sqrt((y_indices - center_y)**2 + (x_indices - center_x)**2)
+    def fwhm_text(self) -> str:
+        return "no star" if self.fwhm is None else f"{self.fwhm:.1f}"
 
-        # Find FWHM
-        radial_profile = np.mean(cropped_image, axis=1)
-        above_half = radial_profile >= half_max
-        if np.any(above_half):
-            indices = np.where(above_half)[0]
-            radius = indices[-1] - indices[0] + 1
-        else:
-            radius = 0
-        self.fwhm_values.append(radius)
-        self.lowest_fwhm = min(self.lowest_fwhm, radius)
-        return radius, (center_x, center_y)
-
-    def calculate_fwhm_linear(self, image):
-        loc, val = self.find_brightest(image)
-        half_max = val / 2.0
-        y, x = loc
-        half_size = 40
-        fwhm_x = fwhm_y = 0
-
-        # Crop around brightest pixel
-        y_min, y_max = max(0, y-half_size), min(image.shape[0], y+half_size)
-        x_min, x_max = max(0, x-half_size), min(image.shape[1], x+half_size)
-        cropped_image = image[y_min:y_max, x_min:x_max]
-        
-        # Calculate intensity-weighted centroid
-        y_indices, x_indices = np.mgrid[0:cropped_image.shape[0], 0:cropped_image.shape[1]]
-        
-        total_intensity = np.sum(cropped_image)
-        if total_intensity == 0:
-            return
-        
-        center_y = np.sum(y_indices * cropped_image) / total_intensity
-        center_x = np.sum(x_indices * cropped_image) / total_intensity
-        
-        # Measure FWHM along horizontal and vertical profiles through centroid
-        center_y_int = int(round(center_y))
-        center_x_int = int(round(center_x))
-        
-        # Horizontal FWHM
-        if 0 <= center_y_int < cropped_image.shape[0]:
-            horizontal_profile = cropped_image[center_y_int, :]
-            above_half = horizontal_profile >= half_max
-            if np.any(above_half):
-                indices = np.where(above_half)[0]
-                fwhm_x = indices[-1] - indices[0] + 1
-        
-        # Vertical FWHM  
-        if 0 <= center_x_int < cropped_image.shape[1]:
-            vertical_profile = cropped_image[:, center_x_int]
-            above_half = vertical_profile >= half_max
-            if np.any(above_half):
-                indices = np.where(above_half)[0]
-                fwhm_y = indices[-1] - indices[0] + 1
-        
-        # Average horizontal and vertical FWHM
-        fwhm = (fwhm_x + fwhm_y) / 2.0 if (fwhm_x > 0 and fwhm_y > 0) else max(fwhm_x, fwhm_y)
-        
-        self.fwhm_values.append(fwhm)
-
-        return fwhm, (center_x, center_y)
-    
     def get_latest(self):
         if not self.fwhm_values:
             return None
@@ -166,7 +124,7 @@ class Analyzer:
         return {
             'background': self.background_levels[latest_index],
             'noise': self.noise_levels[latest_index],
-            'fwhm': self.fwhm_values[latest_index]
+            'fwhm': self.fwhm
         }
     
     def set_feedback(self, result: FeedbackResult):
@@ -191,14 +149,15 @@ class Analyzer:
             return OK, age
         return result, age
 
+    def handle(self, job):
+        image = np.array(Image.fromarray(np.asarray(job.image)).convert("L"))
+        if isinstance(job, Classify):
+            self.set_feedback(self.feedback.classify(image, job.solved))
+        else:
+            self.add_image(image)
+
     def process(self):
         while True:
-            image = self.queue.get(block=True)
-            if image is None:
-                continue
-            image = Image.fromarray(image).convert("L")
-            image = np.array(image)
-            self.add_image(image)
-            self.set_feedback(self.feedback.classify(image))
+            self.handle(self.queue.get(block=True))
 
 analyzer = Analyzer()

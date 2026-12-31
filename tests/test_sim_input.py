@@ -154,3 +154,11 @@ def test_input_thread_processes_events(sim_ui):
     thread.join(timeout=2)
     assert sim_ui.state_manager.state == ScreenState.INFO
     assert not thread.is_alive()
+
+
+def test_finder_settings_with_buttons(sim_ui, tmp_path):
+    from config import SettingsStore
+    go(sim_ui, "R A L D L D")  # Settings, Exposure one step down, Gain one step down
+    assert sim_ui.context.camera_state.requested == (500_000, 14)
+    fc = SettingsStore(str(tmp_path / "settings.json"), legacy_path=None).settings.finder_camera
+    assert (fc.exposure_us, fc.gain) == (500_000, 14)

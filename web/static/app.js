@@ -71,7 +71,13 @@ setInterval(async () => {
   try { state = await api("/api/state"); setConn(true); render(); } catch { setConn(false); }
 }, 1000);
 
-let finderInit = false;
+// Finder exposure/gain fields follow the device, except while the user edits them
+const finderSeen = {};
+function followFinder(id, value) {
+  const el = $(id);
+  if (value == null || el.dataset.edited || document.activeElement === el || finderSeen[id] === value) return;
+  finderSeen[id] = el.value = value;
+}
 function render() {
   const s = state; if (!s) return;
   const p = s.position;
@@ -97,13 +103,12 @@ function render() {
   if (warn) { fbEl.textContent = fb.message; fbEl.className = `banner ${fb.severity === "error" ? "error" : "warning"}`; }
 
   const f = s.focus;
-  $("#focus").textContent = f ? `FWHM ${num(f.fwhm)} px · best ${num(f.min_fwhm)} px` : "—";
+  $("#focus").textContent = f ? `FWHM ${f.fwhm == null ? "no star" : `${num(f.fwhm, 1)} px`} · best ${f.min_fwhm == null ? "—" : `${num(f.min_fwhm, 1)} px`}` : "—";
   drawSpark($("#fwhm"), f?.history || []);
 
-  if (!finderInit && s.finder_camera) {
-    finderInit = true;
-    $("#finder-exp").value = (s.finder_camera.exposure_us / 1000).toFixed(1);
-    $("#finder-gain").value = s.finder_camera.gain;
+  if (s.finder_camera) {
+    followFinder("#finder-exp", (s.finder_camera.exposure_us / 1000).toFixed(1));
+    followFinder("#finder-gain", s.finder_camera.gain);
   }
   renderImagingStatus(s.imaging_camera);
   if (s.target_pixel && !alignPx) $("#align-px").textContent = `row ${s.target_pixel[0]}, col ${s.target_pixel[1]}`;
@@ -140,8 +145,10 @@ $("#starfield-refresh").addEventListener("click", refreshStarfield);
 
 // ---------- finder camera ----------
 $("#finder-capture").addEventListener("click", run(async () => { const m = await api("/api/finder/capture", { method: "POST" }); toast(`Saved ${m.id}`); }));
+["#finder-exp", "#finder-gain"].forEach((id) => $(id).addEventListener("input", (e) => { e.target.dataset.edited = "1"; }));
 $("#finder-apply").addEventListener("click", run(async () => {
   await api("/api/finder/camera", { method: "POST", body: { exposure_us: Math.round(+$("#finder-exp").value * 1000), gain: +$("#finder-gain").value } });
+  ["#finder-exp", "#finder-gain"].forEach((id) => delete $(id).dataset.edited);
   toast("Finder camera updated");
 }));
 
@@ -308,7 +315,7 @@ $("#s-save").addEventListener("click", run(async () => {
   if (!Object.keys(diff).length) return toast("No changes");
   if (diff.network && !confirm("Change the Wi-Fi mode? This browser may be disconnected. The Settings screen on the device shows the new address.")) return;
   saved = await api("/api/settings", { method: "PUT", body: diff });
-  buildForm(saved); finderInit = false;
+  buildForm(saved);
   $("#s-msg").textContent = `Saved ${new Date().toLocaleTimeString()}` + (diff.web || diff.integrations?.stellarium_port ? " · restart app to apply web/Stellarium port" : "");
 }));
 $("#s-revert").addEventListener("click", () => saved && buildForm(saved));

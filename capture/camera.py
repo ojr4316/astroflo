@@ -47,7 +47,11 @@ class Camera(ABC):
     @abstractmethod
     def start(self):
         self.running = True
-        self.configure(int(self.camera_state.exposure), float(self.camera_state.gain)) # From settings (default: DEFAULT exposure, HIGH gain)
+        exposure, gain = self.camera_state.take_request() or self.camera_state.requested # From settings (default: DEFAULT exposure, HIGH gain)
+        try:
+            self.configure(int(exposure), float(gain))
+        finally:
+            self.camera_state.request_done()
     
     @abstractmethod
     def configure(self, exposure: int = 1_000_000, gain: float = 8.0):
@@ -71,9 +75,22 @@ class Camera(ABC):
         cv2.imwrite(filename, cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
         return filename
  
+    def apply_request(self):
+        """ Apply exposure and gain changed by the user. Only called between frames, by the capture thread. """
+        values = self.camera_state.take_request()
+        if values is None:
+            return
+        try:
+            self.configure(int(values[0]), float(values[1]))
+        except Exception as e:
+            print(f"Finder camera: setting exposure and gain failed: {e}")
+        finally:
+            self.camera_state.request_done()
+
     def capturer(self): # Run in a separate thread to continuously capture images
         self.start()
         while self.running:
+            self.apply_request()
             img = self.capture() # Adds new image to the queue to be processed by the solver/analyzer
             end = self.exposure_end or time.time()
             self.queue.put(Frame(img, end - self.camera_state.exposure / 2e6))

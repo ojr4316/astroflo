@@ -131,7 +131,7 @@ def main(argv=None) -> int:
         return backends.build(component, chosen[component], ctx, settings.settings, **kwargs)
 
     display = build("display")
-    ui = UIManager(ctx, starfield, display=display, buttons=build("input", display=display))
+    ui = UIManager(ctx, starfield, display=display, buttons=build("input", display=display), settings=settings)
     ui.set_display(settings.settings.display.enabled, settings.settings.display.brightness)
 
     camera = build("finder_camera")

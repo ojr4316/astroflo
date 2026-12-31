@@ -14,8 +14,8 @@ from astronomy.starfield import StarfieldRenderer
 init_text = ['\n', '\n', "~ ASTROFLO ~", "Calibrating camera", "and loading modified", "Tycho catalog.", '\n', '\n', "Please wait 5-10 seconds"]
 
 class UIManager:
-    def __init__(self, context: ObservationContext, starfield: StarfieldRenderer, display=None, buttons=None):
-        """ display: TFTDisplay or VirtualDisplay (default: virtual); buttons: DisplayButtons or SimInput (default: sim) """
+    def __init__(self, context: ObservationContext, starfield: StarfieldRenderer, display=None, buttons=None, settings=None):
+        """ settings: config.SettingsStore, for changes made on the device; display: TFTDisplay or VirtualDisplay (default: virtual); buttons: DisplayButtons or SimInput (default: sim) """
         self.state_manager = UIState()
         self.state_manager.change_input = self.change_input
         self.context = context
@@ -42,7 +42,7 @@ class UIManager:
         self.screen_factory = ScreenFactory()
         self.active = None  # the open screen
 
-        self.screens = self.screen_factory.build_screens(self.state_manager, self.screen_input, context, starfield)
+        self.screens = self.screen_factory.build_screens(self.state_manager, self.screen_input, context, starfield, settings)
         self.state_manager.change_screen(ScreenState.MAIN_MENU) # default to main menu
 
     def change_input(self, state: ScreenState):

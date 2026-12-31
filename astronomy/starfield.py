@@ -103,7 +103,7 @@ class StarfieldRenderer:
                     
                     label_pos = (round(x + 0.03, 1), round(y, 1))
                     if label_pos not in labeled_positions:
-                        ax.text(*label_pos, obj['Name'], color='red', fontsize=12, clip_on=True, fontweight='bold')
+                        ax.text(*label_pos, obj.get('map_label', obj['Name']), color='red', fontsize=12, clip_on=True, fontweight='bold')
                         labeled_positions.add(label_pos)
                 else:
                     # Render stars normally

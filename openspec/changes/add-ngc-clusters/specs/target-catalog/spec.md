@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Bright NGC clusters can be selected
-The deep-sky target lists on the device and in the web UI SHALL contain bright NGC star clusters besides the Messier objects, including NGC 457, NGC 869 and NGC 884. As with other targets, only those above the horizon and within the chosen magnitude limit SHALL be listed. Choosing one SHALL set a cluster target.
+The deep-sky target lists on the device and in the web UI SHALL contain bright NGC star clusters besides the Messier objects, including NGC 457, NGC 869 and NGC 884. As with other targets, only those above the horizon and within the chosen magnitude limit SHALL be listed. Choosing one SHALL set a cluster target. The device's menu entry for this list SHALL be called "Deep Sky".
 
 #### Scenario: Owl Cluster on the device
 - **WHEN** the Owl Cluster is up, and the user opens the deep-sky list and raises the magnitude limit to 6.5
@@ -25,8 +25,8 @@ Clusters with a common name SHALL be named with their NGC number followed by tha
 - **THEN** the matching clusters are listed
 
 ### Requirement: NGC clusters on the star map
-NGC clusters SHALL be drawn on the star map with the same marker as Messier objects.
+NGC clusters SHALL be drawn on the star map with the same marker as Messier objects, labelled with their NGC number.
 
 #### Scenario: Pointing between the two halves
 - **WHEN** the star map shows the area around RA 35.2°, Dec +57.1° with both halves in view
-- **THEN** both are marked with their names
+- **THEN** both are marked, and the labels "NGC 869" and "NGC 884" don't overlap

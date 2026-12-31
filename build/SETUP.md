@@ -107,6 +107,11 @@ and galaxies never cause this warning. For the Pleiades, focus on Alcyone: the c
 its stars fit in the picture. Fainter targets show `Not seen: may be too faint` instead of `Blocked or cap on?`. A black picture can also come from strong defocus, clouds or a wrong calibration.
 If the directions stop because of the finder camera, the message on the Imaging screen starts with `Finder:`.
 
+**Clusters outside the Messier list.** `Deep Sky` also holds 28 bright NGC clusters. Only targets down to the magnitude in the title are
+listed: left raises the limit, right lowers it. The Double Cluster (`NGC 869` and `NGC 884`) shows at the starting limit of 4,
+`NGC 457 Owl Cluster` from 6.5. The two halves of the Double Cluster are 29' apart, so image one at a time, and only the middle of each fits
+in the picture. The Owl Cluster nearly fits. To focus for either, select the star Ruchbah near the Owl Cluster first.
+
 Profiles (Moon, Planet, Star, Cluster, Galaxy) follow the target; changes you make end when you pick another one.
 Each image has a `.json` file with its settings and pointing. A capture of a stack also saves `_stack.png`, the brightened view.
 Starting values are in `capture/profiles.py`.

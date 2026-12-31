@@ -13,7 +13,7 @@ class TargetList(Screen):
         self.target_state = target_state
         self.mag_limit = 6
         self.selected_y = 0
-        self.options = ["Bright Stars", "Messier", "Solar System"]
+        self.options = ["Bright Stars", "Deep Sky", "Solar System"]
         self.max_y = len(self.options) - 1
 
     def setup_input(self):

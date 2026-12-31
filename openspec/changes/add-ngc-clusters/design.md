@@ -51,6 +51,10 @@ Deep-sky objects are rows of `data/tyc.fits` whose `TYC` value starts with "M". 
 
 **4. Number before name.** The list is sorted by name, so the halves of the Double Cluster stay together, and the web search finds both number and name without a change to the API. The names above need at most 195 of the 200 pixels of a list entry, also in the wider of the two fonts.
 
+**5. Only the number on the star map.** With full names, the labels of the Double Cluster's halves run into each other.
+
+**6. The menu entry "Messier" becomes "Deep Sky",** as the web UI already calls it.
+
 ## Risks / Trade-offs
 
 - [Magnitudes of large clusters differ between sources, e.g. 3.7 or 5.3 for NGC 869] → They only affect when the entry appears in the list.

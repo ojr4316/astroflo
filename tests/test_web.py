@@ -33,6 +33,9 @@ class StubCatalog:
     def get_solar_system(self):
         return [{"Name": "JUPITER", "RAdeg": 100.0, "DEdeg": 22.0, "Vmag": -2.5, "is_planet": True}]
 
+    def find_kind(self, name):
+        return {"m31": ("galaxy", False), "jupiter": ("planet", True)}.get(name.lower(), ("star", False))
+
 
 class StubUI:
     def __init__(self):
@@ -94,10 +97,13 @@ def test_targets_and_guidance(env):
     r = client.get("/api/targets", params={"type": "stars", "q": "veg"}).json()
     assert [t["name"] for t in r["items"]] == ["Vega"]
     assert client.post("/api/target", json={"name": "m31"}).json()["name"] == "M31"
+    assert svc.ctx.target_state.kind == "galaxy" and not svc.ctx.target_state.moving
     assert client.post("/api/target", json={"name": "nope"}).status_code == 404
+    client.post("/api/target", json={"name": "JUPITER", "ra": 100.0, "dec": 22.0})  # as sent by the target list
+    assert svc.ctx.target_state.kind == "planet" and svc.ctx.target_state.moving
     svc.ctx.telescope_state.position = (10.0, 40.0)
     t = client.post("/api/target", json={"ra": 10.68, "dec": 41.27}).json()
-    assert t["distance_deg"] > 0 and t["north_deg"] > 0
+    assert t["distance_deg"] > 0 and t["up_deg"] > 0 and t["right_deg"] < 0  # east is left of north
     assert client.post("/api/target", json={"ra": 400, "dec": 0}).status_code == 422
     client.delete("/api/target")
     assert client.get("/api/state").json()["target"] is None

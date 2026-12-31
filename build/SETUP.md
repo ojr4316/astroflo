@@ -52,6 +52,50 @@ Telescope (imaging) camera: Settings → imaging camera → backend
 - `alpaca`: any ASCOM Alpaca camera server (e.g. ASCOM Remote, INDI Alpaca bridge, ZWO/QHY Alpaca drivers), set `alpaca_address` to `host:port`
 - `uvc`: USB/UVC camera at `/dev/video<uvc_index>`
 
+### Imaging with the SV105
+The camera sees only about 16' x 9' of sky at 1200 mm, half the Moon's width. Do these once, then image.
+
+**1. Measure the camera** (once, SV105 plugged in, astroflo stopped):
+```
+python3 tools/sv105_probe.py           # dim, uniform scene: longest exposure and highest gain that work
+python3 tools/sv105_probe.py --dark    # telescope capped: image controls that keep faint signal
+```
+Both write to `data/sv105_limits.json`, which is used at the next start. If `--dark` warns that stacking will be
+of limited use, faint galaxies may stay invisible; planets, the Moon and stars are not affected.
+
+**2. Check with the Moon.** Point at it and open main menu -> Imaging. It is hard to miss. If the picture stays
+black, look for a cap, or a camera that isn't seated. Focus until the surface is sharp.
+
+**3. Calibrate** (again whenever the finder is realigned or the camera was turned or remounted):
+select a bright star or planet, center it in the eyepiece, insert the camera, open Imaging. When the star is in the
+picture, select `Calibrate` with up/down, press right, and leave the telescope still for up to 15 seconds
+while the star drifts. This measures where the camera points and how it is turned. Not possible within 15 degrees of the pole.
+A star diagonal or other odd number of mirrors in front of the camera: turn on `imaging_guide.mirrored` in the settings first.
+
+**4. Image.** Select a target, open Imaging and push the telescope as the arrows say (up/right as on the Navigation screen).
+
+| On the screen | Meaning |
+|---|---|
+| Rectangle | What the camera sees, with the live picture. Green: target in it. Orange: not calibrated |
+| Circle / arrow | The target. The view zooms in as it gets closer |
+| `12.3' off` | Total distance. 60' = 1 degree |
+| `Planet 2s` | Capture profile, and age of the last finder position. Red: out of date, hold still |
+| `Stack 26 (13s)` | Frames added up for clusters and galaxies. Restarts when the target leaves or settings change |
+
+| Button | Does |
+|---|---|
+| A | Capture (into `saves/manual/`, shown for 3 seconds) |
+| B | Back |
+| Up / down, left / right | Select a setting, change it. Past either end is `Auto` |
+| Joystick press | Auto capture on/off: saves while the target is in the field, into `saves/<target>/` |
+
+Profiles (Moon, Planet, Star, Cluster, Galaxy) follow the target; changes you make end when you pick another one.
+Each image has a `.json` file with its settings and pointing. A capture of a stack also saves `_stack.png`, the brightened view.
+Starting values are in `capture/profiles.py`.
+
+The directions don't depend on the clock, but the Moon's position does: about half a degree per hour. The Pi has no
+battery clock, so without internet check the time on the info screen (B in the main menu) before using Moon or planet targets.
+
 Develop off-Pi with simulated cameras: `python -m web.dev_server` → http://localhost:8080
 
 ### Running without hardware (Windows, macOS, Linux)
@@ -86,6 +130,11 @@ Asking for a backend that cannot run here (e.g. `cedar` on Windows) stops startu
 **Other options**
 - `finder_camera.source`: image file or folder replayed by the simulated finder camera (default `test_data`), `finder_camera.simulate_exposure`: wait for the exposure time per frame
 - `runtime.fake_solve_ra` / `fake_solve_dec`: position reported by the fake solver
+- `runtime.fake_sky`: simulated telescope under a moving sky for the fake solver and imaging camera. Open Imaging and
+  select a target: the simulated telescope is pushed towards it, and it appears in the picture. `fake_sky_follow` off
+  leaves the telescope where `fake_solve_ra`/`fake_solve_dec` put it. `fake_camera_offset_x`/`_y` (arcminutes) and
+  `fake_camera_rotation` (degrees) are what Calibrate has to find; `fake_camera_noise` and `fake_camera_black` set
+  noise and black level (below 0: faint signal is cut off). Restart to apply
 - `runtime.fake_local_network`: turn off to simulate no local network in range (falls back to the hotspot)
 - `ASTROFLO_CEDAR_PATH` (or `runtime.cedar_path`): cedar-solve checkout, default `~/cedar-solve`
 - `ASTROFLO_SNAPSHOT_DIR`: save virtual display frames there as PNGs (about one per second)

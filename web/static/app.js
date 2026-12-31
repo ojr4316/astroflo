@@ -82,10 +82,10 @@ function render() {
   const t = s.target;
   dl($("#tgt"), t ? [
     ["Name", t.name], ["RA / Dec", `${hms(t.ra)} ${dms(t.dec)}`], ["Alt / Az", `${num(t.alt, 1)}° / ${num(t.az, 1)}°`],
-    ["Offset", t.distance_deg !== undefined ? `N ${num(t.north_deg)}° · E ${num(t.east_deg)}°` : "—"],
+    ["Offset", t.distance_deg !== undefined ? `Up ${num(t.up_deg)}° · Right ${num(t.right_deg)}°` : "—"],
   ] : [["Target", "None"]]);
   if (t && t.distance_deg !== undefined) {
-    const ang = Math.atan2(t.east_deg, t.north_deg) * 180 / Math.PI;
+    const ang = Math.atan2(t.right_deg, t.up_deg) * 180 / Math.PI;
     $("#arrow").style.transform = `rotate(${ang - 90}deg)`;
     $("#arrow-wrap").style.display = "flex";
     $("#arrow-dist").textContent = `${num(t.distance_deg)}° away`;

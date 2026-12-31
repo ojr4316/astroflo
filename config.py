@@ -2,7 +2,7 @@
 import json
 import os
 import threading
-from typing import Literal, Optional
+from typing import Literal, Optional, Tuple
 from pydantic import BaseModel, Field
 from utils import BASE_DIR
 
@@ -41,6 +41,14 @@ class RuntimeSettings(BaseModel):
     fake_solve_ra: float = Field(56.74689, ge=0, lt=360)  # FakeSolver result (default: Pleiades)
     fake_solve_dec: float = Field(24.1160, ge=-90, le=90)
     fake_local_network: bool = True  # simulated Wi-Fi: is a saved local network in range?
+    # Simulated sky: the fake solver and fake imaging camera follow a simulated telescope under a moving sky
+    fake_sky: bool = False
+    fake_sky_follow: bool = True             # the simulated telescope is pushed towards the selected target
+    fake_camera_offset_x: float = 6.0        # imaging camera: arcminutes from the solved position, finder frame
+    fake_camera_offset_y: float = -4.0
+    fake_camera_rotation: float = 180.0      # degrees
+    fake_camera_noise: float = Field(8.0, ge=0)     # at maximum gain, in brightness levels
+    fake_camera_black: float = 30.0          # black level at maximum gain; below 0 faint signal is cut off
 
 
 class ImagingCameraSettings(BaseModel):
@@ -53,6 +61,16 @@ class ImagingCameraSettings(BaseModel):
     gain: int = Field(0, ge=0)
     binning: int = Field(1, ge=1, le=8)
     save_fits: bool = True
+
+
+class ImagingGuideSettings(BaseModel):
+    """ Imaging camera calibration, written by Calibrate on the Imaging screen """
+    calibrated_at: str = ""         # empty: not calibrated
+    offset_x: float = 0.0           # degrees, see capture/pointing.py
+    offset_y: float = 0.0
+    rotation: float = 0.0
+    finder_pixel: Optional[Tuple[int, int]] = None  # finder alignment at that time
+    mirrored: bool = False          # the camera's picture is mirrored (star diagonal); calibrate again after changing
 
 
 class SolverSettings(BaseModel):
@@ -104,6 +122,7 @@ class Settings(BaseModel):
     optics: OpticsSettings = OpticsSettings()
     finder_camera: FinderCameraSettings = FinderCameraSettings()
     imaging_camera: ImagingCameraSettings = ImagingCameraSettings()
+    imaging_guide: ImagingGuideSettings = ImagingGuideSettings()
     solver: SolverSettings = SolverSettings()
     alignment: AlignmentSettings = AlignmentSettings()
     location: LocationSettings = LocationSettings()

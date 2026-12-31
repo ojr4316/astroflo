@@ -5,6 +5,7 @@ from queue import Empty, Queue
 from abc import ABC, abstractmethod
 from observation_context import SolverState, TelescopeState
 from analyzer import analyzer
+from capture.camera import Frame
 
 class Solver(ABC):
 
@@ -17,16 +18,21 @@ class Solver(ABC):
         """ Solve input image and return coordinates, or None if failed """
         return None
 
+    exposed = 0.0  # when the image being solved was exposed
     solves = 0  # successful solves (for status/tests)
 
     def process(self, image):
-        """ Solve one frame and publish the result; returns the result or None """
-        self.solver_state.last_solved = time.time()
+        """ Solve one image or Frame and publish the result; returns the result or None """
+        exposed = time.time()
+        if isinstance(image, Frame):
+            image, exposed = image
+        self.exposed = exposed
         analyzer.queue.put(image)
         result = self.solve(image)
         if result is not None:
             coord, roll = result
-            self.telescope_state.solve_result(coord, roll)
+            self.telescope_state.solve_result(coord, roll, exposed)
+            self.solver_state.last_solved = exposed
             self.solves += 1
         return result
 
@@ -35,6 +41,8 @@ class Solver(ABC):
         while stop_event is None or not stop_event.is_set():
             try:
                 latest = capturer_queue.get(timeout=0.5)
+                while not capturer_queue.empty(): # skip to the newest frame, so delay never builds up
+                    latest = capturer_queue.get_nowait()
             except Empty:
                 continue
             if latest is None:

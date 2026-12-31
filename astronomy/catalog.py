@@ -13,6 +13,27 @@ asteroids_file = os.path.join(BASE_DIR, 'data', "sb441-n16.bsp")
 EPHEMERIS_HELP = "download from https://ssd.jpl.nasa.gov/ftp/eph/ into data/ (see build/SETUP.md)"
 PLANET_NAMES = ["MERCURY", "VENUS", "MARS", "JUPITER", "SATURN", "URANUS", "NEPTUNE", "PLUTO", "SUN", "MOON"]
 
+# Kinds of the 110 Messier objects (the star catalog has no type column)
+_MESSIER = {
+    "cluster": (2, 3, 4, 5, 9, 10, 12, 13, 14, 15, 19, 22, 28, 30, 53, 54, 55, 56, 62, 68, 69, 70, 71, 72, 75, 79, 80,
+                92, 107,  # globular
+                6, 7, 11, 18, 21, 23, 24, 25, 26, 29, 34, 35, 36, 37, 38, 39, 41, 44, 45, 46, 47, 48, 50, 52, 67, 73,
+                93, 103),  # open clusters, star cloud (24) and asterism (73)
+    "nebula": (1, 8, 16, 17, 20, 27, 42, 43, 57, 76, 78, 97),
+    "galaxy": (31, 32, 33, 49, 51, 58, 59, 60, 61, 63, 64, 65, 66, 74, 77, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+               94, 95, 96, 98, 99, 100, 101, 102, 104, 105, 106, 108, 109, 110),
+    "star": (40,),  # double star
+}
+MESSIER_KINDS = {f"M{n}": kind for kind, numbers in _MESSIER.items() for n in numbers}
+
+def solar_kind(name: str) -> str:
+    if name.upper() in ("MOON", "SUN"):  # discs larger than the imaging field
+        return "moon"
+    return "planet" if name.upper() in PLANET_NAMES else "star"
+
+def kind_of_row(row) -> str:
+    return MESSIER_KINDS.get(str(row['TYC']).strip(), "star")
+
 def alphabetical(targets):
     targets.sort(key=lambda x: str(x['Name']).upper() if x['Name'] is not None else 'ZZZZZ')
     return targets
@@ -91,6 +112,7 @@ class Catalog:
         self.topocentric = (self.earth + self.env.skyfield_location) if self.has_ephemeris else None
         self.planet_cache = {}
         self.cache_time = None
+        self.messier_names = None
         self.cache_duration = 3
 
     def search_by_name(self, n: str, clean: bool = True): # only for dsos
@@ -124,7 +146,8 @@ class Catalog:
                 'RAdeg': star['RAdeg'],
                 'DEdeg': star['DEdeg'],
                 'Vmag': star['Vmag'],
-                'is_planet': is_planet
+                'is_planet': is_planet,
+                'kind': kind_of_row(star)
             })
             
         for planet in ephem:
@@ -164,21 +187,53 @@ class Catalog:
             return None
         try:
             planet = self.get_planet(planet_name)
-            geocentric = self.here().observe(planet).apparent()
-            ra, dec, dist = geocentric.radec()
+            # Not .apparent(): aberration (20") moves the stars used for solving just the same
+            ra, dec, dist = self.here().observe(planet).radec()
             
             return {
                 'Name': planet_name,
                 'RAdeg': ra.degrees,
                 'DEdeg': dec.degrees,
                 'Vmag': get_planet_magnitude(planet_name),
-                'is_planet': True
+                'is_planet': True,
+                'kind': solar_kind(planet_name),
+                'moving': True
             }
         except KeyError:
             print("failed to load ", planet_name)
                 
         return {}
     
+    def current_solar_position(self, name: str):
+        """ Current position of a target from get_solar_system(), or None """
+        if not self.has_ephemeris or not name:
+            return None
+        if name.upper() in PLANET_NAMES:
+            return self.get_current_position(name.upper()) or None
+        if self.asteroids is None:
+            return None
+        for target_id, asteroid in self.asteroids.names().items():
+            if asteroid and clean(asteroid) == name:
+                return self.get_current_position_asteroid(target_id)
+        return None
+
+    def find_kind(self, name: str):
+        """ (kind, moving) for a target name, as when chosen on the device """
+        key = (name or "").strip().lower()
+        if key.upper() in PLANET_NAMES:
+            return solar_kind(key), True
+        if self.messier_names is None:  # searching a million rows takes a while: do it once
+            self.messier_names = {}
+            for row in self.stars[np.char.startswith(self.stars['TYC'].astype(str), 'M')]:
+                for alias in (row['TYC'], row['Name']):
+                    self.messier_names[str(alias).strip().lower()] = kind_of_row(row)
+        if key in self.messier_names and key != "--":
+            return self.messier_names[key], False
+        if self.has_ephemeris and self.asteroids is not None:
+            if any(n and clean(n) == key for n in self.asteroids.names().values()):
+                return "star", True
+        return "star", False
+
     def get_current_position_asteroid(self, target_id):
         if target_id not in self.asteroids.names():
             return None
@@ -202,7 +257,9 @@ class Catalog:
                 'RAdeg': ra.degrees,
                 'DEdeg': dec.degrees,
                 'Vmag': 7.0,
-                'is_planet': False
+                'is_planet': False,
+                'kind': "star",
+                'moving': True
             }
         except Exception as e:
             print(f"Error processing asteroid {name} ({target_id}): {e}")
@@ -266,7 +323,9 @@ class Catalog:
                     'RAdeg': data['RAdeg'],
                     'DEdeg': data['DEdeg'],
                     'Vmag': data.get('Vmag', 5.0),  # Default magnitude if not provided
-                    'is_planet': True
+                    'is_planet': True,
+                    'kind': data.get('kind', "planet"),
+                    'moving': True
                 }
                 targets_list.append(planet_dict)
         else:

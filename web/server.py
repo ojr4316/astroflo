@@ -20,7 +20,7 @@ from capture.remote_imaging import ImagingController
 import platform_info
 from config import SettingsStore
 from observation_context import ObservationContext
-from utils import distance_north_east, haversine_dist, radec_to_altaz
+from utils import haversine_dist, radec_to_altaz, sky_offset
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -126,8 +126,8 @@ def create_app(svc: Services) -> FastAPI:
             except Exception:
                 pass
             if position is not None:
-                n, e = distance_north_east(position["ra"], position["dec"], tg.ra, tg.dec, position["roll"])
-                target.update(north_deg=float(np.degrees(n)), east_deg=float(np.degrees(e)),
+                right, up = sky_offset(position["ra"], position["dec"], tg.ra, tg.dec, position["roll"])
+                target.update(up_deg=up, right_deg=right,
                               distance_deg=float(np.degrees(haversine_dist(position["ra"], position["dec"], tg.ra, tg.dec))))
         an = svc.analyzer
         focus = None
@@ -351,8 +351,9 @@ def create_app(svc: Services) -> FastAPI:
             ra, dec, name = found["ra"], found["dec"], found["name"]
         else:
             raise HTTPException(422, "Provide name, or ra and dec")
+        kind, moving = svc.catalog.find_kind(name) if svc.catalog is not None and body.name else (None, False)
         with svc.ctx.lock:
-            svc.ctx.target_state.set_target(ra, dec, name)
+            svc.ctx.target_state.set_target(ra, dec, name, kind, moving)
         return snapshot()["target"]
 
     @app.delete("/api/target")

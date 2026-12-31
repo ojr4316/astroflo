@@ -42,7 +42,7 @@ See proposal.md for what the trial showed. Constraints that shape the approach:
 
 **5. In-field test.** Calibrated: the target's predicted pixel is on the sensor. Uncalibrated: the existing circle. A detection in the current frame always counts.
 
-**6. Object detection (`capture/detect.py`).** 3×3 median to remove hot pixels, 8× binning to 240×135, subtraction of a smooth second-order background fitted with outlier rejection, then the brightest connected area above both 5× noise and two output steps. The step limit matters because this camera's noise is often exactly zero. An object that stays on the same pixel while the sky drifts is rejected.
+**6. Object detection (`capture/detect.py`).** 3×3 median to remove hot pixels, 8× binning to 240×135, subtraction of a smooth background fitted with outlier rejection, then the brightest connected area above both 5× noise and two output steps. The step limit matters because this camera's noise is often exactly zero; it is relaxed when the noise is larger than half a step. The background is a fourth-order polynomial, as second order does not follow the corner glow. An object that stays on the same pixel while the sky drifts is rejected.
 
 **7. Profiles (`capture/profiles.py`).** Starting points, tuned on the device in the last task group:
 
@@ -63,7 +63,7 @@ See proposal.md for what the trial showed. Constraints that shape the approach:
 **9. Live preview and stack (`capture/preview.py`).** The controller captures whenever the Imaging screen is open, auto mode is saving, or a capture is requested; the screen sets a flag when opened and closed.
 - Binned frames are shifted by the pointing model's prediction into a sky-fixed frame and averaged with a weight per pixel. When a detection exists in both, the measured shift is used instead.
 - One binned pixel is 4", so remaining pointing error of 10" is about 2–3 preview pixels: fine for galaxies, soft for stars.
-- Movement above 60"/s pauses stacking.
+- A frame waits until the next solve shows that the telescope was still when it was taken. Movement above 60"/s pauses stacking.
 - Display brightening is an asinh curve between background and the 99.7th percentile, with a minimum range so that an empty frame looks empty instead of showing amplified noise.
 - Preview, detection and stack work on the controller thread; the result is published as a finished image, so drawing stays cheap. Saving moves to a small bounded writer thread, because full-size PNG writing would stall the preview.
 
@@ -74,10 +74,10 @@ See proposal.md for what the trial showed. Constraints that shape the approach:
 | Rows | Content |
 |---|---|
 | 0–17 | Target, profile, age of pointing |
-| 18–181 | Guidance graphic with the live image inside the field outline |
+| 18–181 | Guidance graphic with the live image inside the field outline; exposure, gain, stack and saved counts in the corners |
 | 182–201 | Directions, e.g. `▲ 12.3'  ▶ 4.1'`, or `Centred` |
 | 202–219 | Selected setting, e.g. `‹ Exposure: Auto 500ms ›` |
-| 220–239 | Status: stack count, saved count, message (shared with the warning strip) |
+| 220–239 | Message (shared with the warning strip) |
 
 - The field outline is drawn at its calibrated rotation, and the image is rotated with it, so image and push directions always agree.
 - Scale steps show 10°, 3°, 1°, 30' and the field itself, with 20% overlap between steps to stop flicker.

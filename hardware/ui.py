@@ -40,13 +40,17 @@ class UIManager:
         self.screen.draw_screen(render_many_text(init_text))
 
         self.screen_factory = ScreenFactory()
+        self.active = None  # the open screen
 
         self.screens = self.screen_factory.build_screens(self.state_manager, self.screen_input, context, starfield)
         self.state_manager.change_screen(ScreenState.MAIN_MENU) # default to main menu
 
     def change_input(self, state: ScreenState):
+        if self.active is not None:
+            self.active.leave()
+        self.active = self.screens[state]
         self.screen_input.reset()
-        self.screens[state].setup_input()
+        self.active.setup_input()
 
     def set_display(self, enabled: bool = None, brightness: float = None):
         """ Turn the TFT on/off (backlight + rendering) and/or set brightness """

@@ -19,16 +19,24 @@ s = (2.33984, -1.4648)
 c = (17.15721, -5.3056)
 
 class FakeSolver(Solver):
-    """ Always "solves" to a fixed sky position (default: Pleiades) """
+    """ Always "solves" to a fixed sky position (default: Pleiades), or to where a simulated telescope points """
 
     def __init__(self, solver_state: SolverState, telescope_state: TelescopeState, target=pleiades,
-                 roll: float = 0.0, delay_s: float = 0.3):
+                 roll: float = 0.0, delay_s: float = 0.3, telescope=None, follow=None):
+        """ telescope: capture.sim_sky.SimulatedTelescope; follow(t): called before each solve to move it """
         super().__init__(solver_state, telescope_state)
         self.target = tuple(target)
         self.roll = roll
         self.delay_s = delay_s
+        self.telescope = telescope
+        self.follow = follow
 
     def solve(self, image):
         if self.delay_s:
             time.sleep(self.delay_s)
+        if self.telescope is not None:
+            result = (self.telescope.at(self.exposed), self.telescope.roll)
+            if self.follow is not None:
+                self.follow(time.time())
+            return result
         return (self.target, self.roll)

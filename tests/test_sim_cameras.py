@@ -165,3 +165,24 @@ def test_imaging_seed_is_deterministic():
         cam.connect()
         cam.configure(10_000, 0)
     assert np.array_equal(a.capture(), b.capture())
+
+
+def test_fake_sky_backends_share_one_telescope():
+    import backends
+    from capture.pointing import separation
+    from config import Settings
+    from observation_context import ObservationContext
+    ctx = ObservationContext()
+    settings = Settings.model_validate({"runtime": {"fake_sky": True, "fake_camera_offset_x": 3.0}})
+    solver = backends.build("solver", "fake", ctx, settings)
+    camera = backends.build("imaging_camera", "fake", ctx, settings)
+    solver.delay_s = 0
+    assert camera.sky.telescope is solver.telescope and camera.sky.camera.offset_x == 0.05
+
+    ctx.target_state.set_target(10.68, 41.27, "M31", "galaxy")
+    for _ in range(25):  # the simulated user follows the directions
+        solver.process(np.zeros((2, 2, 3), np.uint8))
+    aim = camera.sky.telescope.aim_for(ctx.target_state, camera.sky.camera)
+    assert separation(ctx.telescope_state.position, aim) < 0.1
+    pixel = camera.sky.target_pixel(time.time())
+    assert abs(pixel[0] - 960) < 750 and abs(pixel[1] - 540) < 750

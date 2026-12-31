@@ -12,6 +12,9 @@ class Screen(ABC):
     def setup_input(self):
         pass
 
+    def leave(self):
+        """ Called when another screen is opened """
+
     @abstractmethod
     def render(self):
         pass

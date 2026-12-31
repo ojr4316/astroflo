@@ -1,5 +1,6 @@
 import os
 import io
+import math
 import numpy as np
 from typing import Tuple
 from PIL import Image
@@ -103,26 +104,19 @@ def haversine_dist(current_ra: float, current_dec: float, target_ra: float, targ
 
     return c
 
-def distance_north_east(current_ra: float, current_dec: float, target_ra: float, target_dec: float, roll: float = 0) -> Tuple[float, float]:
-    current_ra_rad = np.radians(current_ra)
-    current_dec_rad = np.radians(current_dec)
-    target_ra_rad = np.radians(target_ra)
-    target_dec_rad = np.radians(target_dec)
-    
-    delta_ra = target_ra_rad - current_ra_rad
-    delta_ra = np.arctan2(np.sin(delta_ra), np.cos(delta_ra))
-    
-    north_raw = target_dec_rad - current_dec_rad
-    east_raw = delta_ra * np.cos(current_dec_rad)  # Account for meridian convergence
-    
-    roll_rad = np.radians(-roll)
-    cos_roll = np.cos(roll_rad)
-    sin_roll = np.sin(roll_rad)
-    
-    north_rotated = cos_roll * north_raw - sin_roll * east_raw
-    east_rotated = sin_roll * north_raw + cos_roll * east_raw
-    
-    return north_rotated, east_rotated
+def sky_offset(center_ra: float, center_dec: float, target_ra: float, target_dec: float, roll: float = 0) -> Tuple[float, float]:
+    """
+    Offset of the target from the center in degrees, (x right, y up) as seen in a solved finder image with this
+    roll. Same direction as `project_to_view`; the length is the true angular distance, also far from the center.
+    """
+    ra0, dec0, ra, dec = (math.radians(float(v)) for v in (center_ra, center_dec, target_ra, target_dec))
+    x = -math.cos(dec) * math.sin(ra - ra0)
+    y = math.cos(dec0) * math.sin(dec) - math.sin(dec0) * math.cos(dec) * math.cos(ra - ra0)
+    z = math.sin(dec0) * math.sin(dec) + math.cos(dec0) * math.cos(dec) * math.cos(ra - ra0)
+    sin_dist = math.hypot(x, y)
+    scale = math.degrees(math.atan2(sin_dist, z)) / sin_dist if sin_dist > 1e-12 else math.degrees(1)
+    a = math.radians(float(roll))
+    return (x * math.cos(a) - y * math.sin(a)) * scale, (x * math.sin(a) + y * math.cos(a)) * scale
 
 def distance_descriptor(dist: float):
         dist = abs(dist)

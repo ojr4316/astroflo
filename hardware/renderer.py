@@ -1,4 +1,8 @@
 """ Handles rendering of all UIs """
+import math
+
+import cv2
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import matplotlib.font_manager as fm
 
@@ -229,4 +233,175 @@ def render_button_panel(title: str, buttons: list, selected_idx: int, lines: lis
         draw.text((12, y), text, font=small_font, fill=COLOR_WHITE)
         y += 16
 
+    return _transform(img)
+
+
+# ---------- imaging guide ----------
+GUIDE_BOX = (0, 18, WIDTH, 182)            # left, top, right, bottom of the graphic
+GUIDE_CENTER = (WIDTH // 2, 100)
+GUIDE_RADII = (5.0, 1.5, 0.5, 0.25)        # degrees from center to top edge; the last step is the field itself
+GUIDE_RADIUS_PX = 78
+COLOR_MARKER = (0, 220, 255)
+COLOR_APPROXIMATE = (230, 160, 0)
+COLOR_OLD = (130, 130, 130)
+COLOR_BAD_TEXT = (255, 90, 90)
+
+
+def guide_step(distance: float, field_radius: float, current: int = None) -> int:
+    """ Zoom step for a target this far away (degrees). Steps overlap, so the view doesn't flicker between two. """
+    radii = (*GUIDE_RADII, field_radius)
+    step = 0 if current is None else current
+    while step > 0 and distance > radii[step]:
+        step -= 1
+    while step < len(radii) - 1 and distance < 0.8 * radii[step + 1]:
+        step += 1
+    return step
+
+
+def guide_scale(step: int, corners) -> float:
+    """ Pixels per degree. corners: the field's outline relative to its center, degrees (right, up) """
+    if step < len(GUIDE_RADII):
+        return GUIDE_RADIUS_PX / GUIDE_RADII[step]
+    return min((WIDTH / 2 - 2) / max(abs(x) for x, _ in corners), 80 / max(abs(y) for _, y in corners))
+
+
+def guide_marker(right: float, up: float, scale: float):
+    """ (x, y, inside) of the target in the graphic; outside it, the point on the edge in its direction """
+    dx, dy = right * scale, -up * scale
+    limit_x, limit_y = WIDTH / 2 - 10, (GUIDE_BOX[3] - GUIDE_BOX[1]) / 2 - 10
+    over = max(abs(dx) / limit_x, abs(dy) / limit_y)
+    if over <= 1:
+        return GUIDE_CENTER[0] + dx, GUIDE_CENTER[1] + dy, True
+    return GUIDE_CENTER[0] + dx / over, GUIDE_CENTER[1] + dy / over, False
+
+
+def angle_text(degrees: float) -> str:
+    degrees = abs(degrees)
+    return f"{degrees:.1f}\N{DEGREE SIGN}" if round(degrees * 60, 1) >= 60 else f"{degrees * 60:.1f}'"
+
+
+def fit_text(text: str, width: int, text_font=None) -> str:
+    text_font = text_font or small_font
+    if text_font.getlength(text) <= width:
+        return text
+    while text and text_font.getlength(text + "..") > width:
+        text = text[:-1]
+    return text.rstrip() + ".."
+
+
+def _triangle(draw, x, y, angle_deg, size, fill):
+    """ Arrowhead centered on (x, y); 0 = right, 90 = up """
+    points = []
+    for a, r in ((0, 1.0), (140, 0.95), (220, 0.95)):
+        t = math.radians(angle_deg + a)
+        points.append((x + size * r * math.cos(t), y - size * r * math.sin(t)))
+    draw.polygon(points, fill=fill)
+
+
+def _draw_live_image(img: Image.Image, image: np.ndarray, to_guide, scale: float):
+    """ The camera's picture inside the field outline. to_guide(u, v): (right, up) for u, v = -1..1 on the sensor """
+    h, w = image.shape
+    source = np.float32([[0, 0], [w, 0], [0, h]])
+    target = np.float32([[GUIDE_CENTER[0] + x * scale, GUIDE_CENTER[1] - y * scale]
+                         for x, y in (to_guide(-1, 1), to_guide(1, 1), to_guide(-1, -1))])
+    # pixel centers instead of corners
+    source, target = source - 0.5, target - 0.5
+    shrink = scale * math.dist(to_guide(-1, 0), to_guide(1, 0)) / w
+    move = cv2.getAffineTransform(source, target)
+    if shrink < 0.5:   # keep small stars visible when the picture is drawn small
+        k = int(1 / shrink)
+        image = cv2.dilate(image, np.ones((k, k), np.uint8))
+    canvas = cv2.warpAffine(image, move, (WIDTH, HEIGHT), flags=cv2.INTER_LINEAR)
+    box = GUIDE_BOX
+    part = canvas[box[1]:box[3], box[0]:box[2]]
+    img.paste(Image.fromarray(part).convert("RGB"), (box[0], box[1]))
+
+
+def render_guide(title: str, title_right: str, title_right_bad: bool, preview, to_guide, target, step: int,
+                 colors, notes, directions: str, setting: str, message: str) -> Image.Image:
+    """
+    Imaging screen: live picture inside the field outline, target marker and directions.
+    preview: grayscale array or None; to_guide(u, v): sensor position (-1..1) -> degrees (right, up);
+    target: (right, up) in degrees or None; colors: (outline, marker);
+    notes: texts in the corners (top left lines, top right, bottom left, bottom right);
+    directions: text shown instead of arrows ("" = arrows for `target`)
+    """
+    img = Image.new("RGB", (WIDTH, HEIGHT), COLOR_BLACK)
+    corners = [to_guide(u, v) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    scale = guide_scale(step, corners)
+    if preview is not None:
+        _draw_live_image(img, preview, to_guide, scale)
+    draw = ImageDraw.Draw(img)
+    cx, cy = GUIDE_CENTER
+    outline, marker = colors
+    points = [(cx + x * scale, cy - y * scale) for x, y in corners]
+    draw.line(points + points[:1], fill=outline, width=1)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        draw.line((cx + 3 * dx, cy + 3 * dy, cx + 8 * dx, cy + 8 * dy), fill=outline)
+
+    if target is not None:
+        x, y, inside = guide_marker(*target, scale)
+        if inside:
+            draw.ellipse((x - 9, y - 9, x + 9, y + 9), outline=marker, width=2)
+        else:
+            angle = math.degrees(math.atan2(target[1], target[0]))
+            draw.line((cx + 0.3 * (x - cx), cy + 0.3 * (y - cy), x, y), fill=marker, width=3)
+            _triangle(draw, x, y, angle, 10, marker)
+
+    def note(x, y, text, anchor):
+        draw.text((x, y), text, font=small_font, fill=COLOR_WHITE, anchor=anchor, stroke_width=1, stroke_fill=COLOR_BLACK)
+    top_left, top_right, bottom_left, bottom_right = notes
+    for i, line in enumerate(top_left):
+        note(3, 20 + 14 * i, line, "la")
+    note(WIDTH - 3, 20, top_right, "ra")
+    note(3, 180, bottom_left, "ld")
+    note(WIDTH - 3, 180, bottom_right, "rd")
+
+    right_edge = WIDTH - 2 * (STATUS_DOT_RADIUS + STATUS_DOT_MARGIN) - 2
+    right_width = small_font.getlength(title_right)
+    draw.rectangle((0, 0, WIDTH, 17), fill=COLOR_BLACK)
+    draw.text((right_edge, 2), title_right, font=small_font, anchor="ra", fill=COLOR_BAD_TEXT if title_right_bad else COLOR_GRAY)
+    draw.text((3, 2), fit_text(title, int(right_edge - right_width - 10)), font=small_font, fill=COLOR_WHITE)
+
+    draw.rectangle((0, 182, WIDTH, HEIGHT), fill=COLOR_BLACK)
+    if directions:
+        draw.text((WIDTH // 2, 192), directions, font=font, fill=marker, anchor="mm")
+    elif target is not None:
+        _draw_directions(draw, target, marker)
+    draw.rounded_rectangle((3, 203, WIDTH - 4, 219), radius=5, fill=BTN_SELECTED_COLOR)
+    draw.text((WIDTH // 2, 211), fit_text(f"<  {setting}  >", WIDTH - 12), font=small_font, fill=COLOR_WHITE, anchor="mm")
+    draw.text((WIDTH // 2, 230), fit_text(message, WIDTH - 6), font=small_font, fill=COLOR_WHITE, anchor="mm")
+    return _transform(img)
+
+
+def significant(part: float, distance: float) -> bool:
+    """ Is this part of the way worth showing? """
+    return abs(part) >= max(0.5 / 60, 0.05 * distance)
+
+
+def _draw_directions(draw, target, color):
+    right, up = target
+    distance = math.hypot(right, up)
+    items = []
+    if significant(up, distance):
+        items.append((90 if up > 0 else 270, angle_text(up)))
+    if significant(right, distance):
+        items.append((0 if right > 0 else 180, angle_text(right)))
+    x = 14
+    for angle, text in items:
+        _triangle(draw, x, 192, angle, 8, color)
+        draw.text((x + 13, 192), text, font=font, fill=COLOR_WHITE, anchor="lm")
+        x += 86
+    draw.text((WIDTH - 4, 192), f"{angle_text(distance)} off", font=small_font, fill=COLOR_GRAY, anchor="rm")
+
+
+def render_capture(image: np.ndarray, title: str, lines: list) -> Image.Image:
+    """ A captured picture across the full width of the screen """
+    img = Image.new("RGB", (WIDTH, HEIGHT), COLOR_BLACK)
+    height = round(WIDTH * image.shape[0] / image.shape[1])
+    img.paste(Image.fromarray(image).resize((WIDTH, height)).convert("RGB"), (0, 28))
+    draw = ImageDraw.Draw(img)
+    draw.text((4, 5), fit_text(title, WIDTH - 24, font), font=font, fill=COLOR_WHITE)
+    for i, line in enumerate(lines):
+        draw.text((4, 34 + height + 16 * i), line, font=small_font, fill=COLOR_WHITE)
     return _transform(img)

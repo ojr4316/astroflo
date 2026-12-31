@@ -18,7 +18,7 @@ While the Imaging screen is open and the camera is connected, the system SHALL s
 - **THEN** the camera stops taking live frames
 
 ### Requirement: Captured image is shown
-After a manual capture succeeds, the Imaging screen SHALL show the captured image across the full width of the screen for 3 seconds or until a button is pressed, and then return to guidance. That button press SHALL only close the image.
+After a manual capture succeeds, the Imaging screen SHALL show the captured image across the full width of the screen for 3 seconds or until a button is pressed, and then return to guidance. That button press SHALL only close the image. When a stack was saved with the capture, the stacked view SHALL be shown.
 
 #### Scenario: Manual capture
 - **WHEN** the user takes a capture

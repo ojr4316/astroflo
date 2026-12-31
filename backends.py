@@ -109,8 +109,22 @@ def _sv105(ctx, settings, **_):
     return SV105Camera()
 
 
+def _sim_sky(ctx, settings):
+    """ The simulated telescope and sky shared by the fake solver and imaging camera of one context """
+    if getattr(ctx, "sim_sky", None) is None:
+        from capture.pointing import Calibration
+        from capture.sim_sky import SimulatedSky, SimulatedTelescope
+        rt = settings.runtime
+        camera = Calibration(rt.fake_camera_offset_x / 60, rt.fake_camera_offset_y / 60, rt.fake_camera_rotation)
+        ctx.sim_sky = SimulatedSky(SimulatedTelescope(rt.fake_solve_ra, rt.fake_solve_dec), ctx.target_state,
+                                   settings.optics.focal_length, camera, rt.fake_camera_noise, rt.fake_camera_black)
+    return ctx.sim_sky
+
+
 def _fake_imaging(ctx, settings, **_):
     from capture.fake_imaging_camera import FakeImagingCamera
+    if settings.runtime.fake_sky:
+        return FakeImagingCamera(sky=_sim_sky(ctx, settings), simulate_exposure_time=True)
     return FakeImagingCamera()
 
 
@@ -121,6 +135,14 @@ def _no_imaging(ctx, settings, **_):
 def _fake_solver(ctx, settings, **_):
     from solve.fake_solver import FakeSolver
     rt = settings.runtime
+    if rt.fake_sky:
+        sky = _sim_sky(ctx, settings)
+
+        def follow(now):
+            if ctx.target_state.has_target():
+                sky.telescope.push_towards(*sky.telescope.aim_for(ctx.target_state, sky.camera), now)
+        return FakeSolver(ctx.solver_state, ctx.telescope_state, telescope=sky.telescope,
+                          follow=follow if rt.fake_sky_follow else None)
     return FakeSolver(ctx.solver_state, ctx.telescope_state, target=(rt.fake_solve_ra, rt.fake_solve_dec))
 
 

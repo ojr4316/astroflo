@@ -52,3 +52,18 @@ def test_16bit_grayscale_saved(tmp_path):
     import cv2
     loaded = cv2.imread(path, cv2.IMREAD_UNCHANGED)
     assert loaded.dtype == np.uint16 and loaded[0, 0] == 1000
+
+
+def test_details_follow_the_name_and_may_fail(tmp_path, monkeypatch, capsys):
+    import json
+    store = ImageStore(str(tmp_path))
+    now = datetime.datetime(2026, 11, 11, 21, 4, 5, 123000)
+    first = store.save(np.zeros((4, 4, 3), np.uint8), "M42", now, details={"gain": None})
+    second = store.save(np.zeros((4, 4, 3), np.uint8), "M42", now, details={"gain": 2}, stack=np.zeros((4, 4), np.uint8))
+    assert first.endswith("2026-11-11_21-04-05-123.png")
+    assert json.loads(open(first[:-4] + ".json").read()) == {"gain": None}
+    assert json.loads(open(second[:-4] + ".json").read()) == {"gain": 2}
+    assert os.path.exists(second[:-4] + "_stack.png") and not os.path.exists(first[:-4] + "_stack.png")
+
+    third = store.save(np.zeros((4, 4, 3), np.uint8), "M42", now, details={"bad": object()})
+    assert os.path.exists(third) and "details" in capsys.readouterr().out

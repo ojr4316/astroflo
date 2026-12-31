@@ -8,6 +8,7 @@ Usage (from the repo root):
     python3 tools/sv105_probe.py                 # full probe, writes data/sv105_limits.json
     python3 tools/sv105_probe.py --dry-run       # print results only
     python3 tools/sv105_probe.py --frames 5 --width 1280 --height 720
+    python3 tools/sv105_probe.py --dark          # telescope CAPPED: find the image controls that keep faint signal
 
 Scene: point at something dim and *uniform* that does not saturate at the longest exposure
 (e.g. the scope with its dust cap on but not fully light-tight, or a dark room with a faint
@@ -76,6 +77,100 @@ def last_effective(rows, key):
     return best
 
 
+# ---------- image controls (--dark) ----------
+IMAGE_CONTROLS = ("brightness", "gamma", "contrast", "sharpness")
+MAX_DARK_LEVEL = 40        # a brighter black level would waste range and confuse exposure control
+MAX_FLAT_SHARE = 0.7       # more pixels than this on one level: noise is rounded away, stacking can't help
+
+
+def score_dark(frame: np.ndarray) -> dict:
+    """
+    How much a dark frame still tells: `levels` in use, share of pixels on the lowest one (`floor`) and on the
+    most common one (`flat`). Measured in the center, away from the camera's corner glow.
+    """
+    h, w = frame.shape[:2]
+    center = frame[h // 4: h - h // 4, w // 4: w - w // 4]
+    gray = center[..., 1] if center.ndim == 3 else center
+    counts = np.bincount(gray.ravel(), minlength=256) / gray.size
+    used = np.nonzero(counts >= 0.001)[0]
+    result = {"levels": int(len(used)), "floor": float(counts[used[0]]), "flat": float(counts.max()),
+              "median": float(np.median(gray))}
+    result["score"] = result["levels"] * (1 - result["floor"]) if result["median"] <= MAX_DARK_LEVEL else 0.0
+    return result
+
+
+def faint_signal_recoverable(score: dict) -> bool:
+    return score["levels"] >= 3 and score["flat"] <= MAX_FLAT_SHARE
+
+
+def control_values(info: dict) -> list:
+    lo, hi, step = int(info["min"]), int(info["max"]), max(1, int(info.get("step", 1)))
+    values = {lo + round((hi - lo) * f / step) * step for f in (0, 0.25, 0.5, 0.75, 1)}
+    return sorted(v for v in values | {int(info.get("default", lo))} if lo <= v <= hi)
+
+
+def sweep_image_controls(ctrls: dict, set_control, measure_dark):
+    """ Best value of each available control, one after the other: (values, score) """
+    names = [n for n in IMAGE_CONTROLS if n in ctrls and "min" in ctrls[n] and "max" in ctrls[n]]
+    chosen = {n: int(ctrls[n].get("default", ctrls[n]["min"])) for n in names}
+    for n, v in chosen.items():
+        set_control(n, v)
+    best = measure_dark()
+    print(f"  defaults {chosen}: {best}")
+    for n in names:
+        for v in control_values(ctrls[n]):
+            if v == chosen[n]:
+                continue
+            set_control(n, v)
+            score = measure_dark()
+            print(f"  {n}={v}: {score}")
+            if score["score"] > best["score"]:
+                best, chosen[n] = score, v
+        set_control(n, chosen[n])
+    return chosen, best
+
+
+def probe_dark(cam: SV105Camera, frames: int) -> dict:
+    print("\n== Image controls (telescope capped) ==")
+    cam.configure(cam.limits.max_exposure_us, cam.limits.max_gain)
+
+    def measure_dark():
+        cam._flush()
+        images = [cam.capture() for _ in range(frames)]
+        if any(i is None for i in images):
+            raise RuntimeError("camera disconnected during probe")
+        return score_dark(images[-1])  # the earlier ones let the camera settle
+
+    chosen, best = sweep_image_controls(
+        cam.ctrls, lambda name, value: v4l2_util.set_ctrls(cam.device, **{name: value}), measure_dark)
+    useful = faint_signal_recoverable(best)
+    print(f"\nBest image controls: {chosen or 'none available'}")
+    print("Faint signal is kept: stacking will help." if useful else
+          "WARNING: dark areas are still rounded to one level. Stacking will be of limited use on this camera.")
+    if best["median"] > MAX_DARK_LEVEL:
+        print("WARNING: the frame is not dark. Cap the telescope and run --dark again.")
+    return {"image_controls": chosen, "dark": best, "stacking_useful": useful}
+
+
+def read_results(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_results(path: str, new: dict, dry_run: bool):
+    """ Merge into the file: the limits and the --dark results are measured in separate runs """
+    if dry_run:
+        print("(dry run: not written)")
+        return
+    merged = {**read_results(path), **new}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(merged, f, indent=2)
+    print(f"Wrote {path}")
+
+
 def print_table(title, rows, unit):
     print(f"\n{title}")
     print(f"{'setting':>14} {'mean':>7} {'std':>6} {'sat%':>6} {'frame s':>8}")
@@ -91,6 +186,7 @@ def main():
     ap.add_argument("--height", type=int, default=1080)
     ap.add_argument("--fourcc", default="YUYV")
     ap.add_argument("--dry-run", action="store_true", help="don't write the limits file")
+    ap.add_argument("--dark", action="store_true", help="telescope capped: measure image controls only")
     ap.add_argument("--out", default=LIMITS_FILE)
     args = ap.parse_args()
 
@@ -100,6 +196,16 @@ def main():
     print(f"SV105 device: {device}")
     if not v4l2_util.has_v4l2_ctl():
         raise SystemExit("v4l2-ctl not found: sudo apt install v4l-utils")
+
+    if args.dark:
+        cam = SV105Camera(limits_file=args.out)
+        try:
+            if not cam.connect():
+                raise SystemExit("Could not open SV105")
+            write_results(args.out, probe_dark(cam, args.frames), args.dry_run)
+        finally:
+            cam.close()
+        return
 
     print("\n== Controls ==")
     print(v4l2_util.run_v4l2_ctl(device, "--list-ctrls-menus"))
@@ -176,12 +282,7 @@ def main():
     if any(r["sat"] > 0.2 for r in result["exposure_sweep"]):
         print("WARNING: scene saturated during the exposure sweep; dim it and re-run for a trustworthy max.")
 
-    if args.dry_run:
-        print("(dry run: not written)")
-    else:
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump(result, f, indent=2)
-        print(f"Wrote {args.out}")
+    write_results(args.out, result, args.dry_run)
 
 
 if __name__ == "__main__":

@@ -107,11 +107,15 @@ Calibration SHALL survive a restart. The Imaging screen SHALL show when the came
 - **THEN** guidance still works from the solved position and is marked as approximate
 
 ### Requirement: Fine guidance from the live image
-When the target is detected in the live image, the system SHALL use its measured position there for distance, directions and the marker instead of the predicted one.
+When the camera is calibrated and the target is detected in the live image, the system SHALL use its measured position there for distance, directions and the marker instead of the predicted one. For cluster and galaxy targets only an extended object SHALL be taken as the target. While the camera is not calibrated, a detected object SHALL be marked in the picture, with a request to calibrate instead of directions.
 
 #### Scenario: Planet visible off-centre
 - **WHEN** a planet is detected in the live image away from the centre
 - **THEN** the directions lead that measured position to the centre, updated with each live frame
+
+#### Scenario: Visible before calibration
+- **WHEN** a bright star is visible in the live image and the camera is not calibrated
+- **THEN** the star is marked where it is seen and the screen asks to calibrate
 
 #### Scenario: Hot pixels
 - **WHEN** the live image contains only single bright pixels at fixed positions

@@ -161,3 +161,58 @@ def test_tetra3_noise_does_not_solve():
     ctx = ObservationContext()
     noise = np.random.randint(0, 30, (256, 256, 3), dtype=np.uint8)
     assert Tetra3Solver(ctx.solver_state, ctx.telescope_state).solve(noise) is None
+
+
+@pytest.fixture
+def fresh_analyzer(monkeypatch):
+    import solve.solver
+    from analyzer import Analyzer
+    a = Analyzer()
+    monkeypatch.setattr(solve.solver, "analyzer", a)
+    return a
+
+
+def drain(a):
+    while not a.queue.empty():
+        a.handle(a.queue.get())
+    return a.get_feedback()
+
+
+def test_fake_solve_does_not_hide_warnings(fresh_analyzer):
+    ctx = ObservationContext()
+    FakeSolver(ctx.solver_state, ctx.telescope_state, delay_s=0).process(np.zeros((100, 100, 3), np.uint8))
+    assert drain(fresh_analyzer).id == "cap_on"
+
+
+def test_measured_before_and_judged_after_the_solve(fresh_analyzer):
+    from solve.solver import Solver
+    measured = []
+
+    class SlowSolver(Solver):
+        result = None
+
+        def solve(self, image):
+            drain(fresh_analyzer)
+            measured.append((len(fresh_analyzer.background_levels), fresh_analyzer.get_feedback_with_age()[1]))
+            return self.result
+    ctx = ObservationContext()
+    solver = SlowSolver(ctx.solver_state, ctx.telescope_state)
+    black = np.zeros((100, 100, 3), np.uint8)
+    solver.process(black)
+    assert measured == [(1, None)] and drain(fresh_analyzer).id == "cap_on"
+    solver.result = ((1.0, 2.0), 0.0)
+    solver.process(black)
+    assert drain(fresh_analyzer).ok
+
+
+@pytest.mark.requires_tetra3
+@pytest.mark.parametrize("darker,factor", [(1, 1), (2, 1), (4, 1), (0, 0.5)])
+def test_solved_dark_frame_gives_no_warning(fresh_analyzer, darker, factor):
+    """ These solve, but used to show "Out of focus" """
+    from PIL import Image
+    from solve.tetra3_solver import Tetra3Solver
+    image = np.array(Image.open(os.path.join(TEST_DATA, "vega_focus.jpg")).convert("RGB")).astype(float)
+    image = (np.clip(image - darker, 0, 255) * factor).astype(np.uint8)
+    ctx = ObservationContext()
+    assert Tetra3Solver(ctx.solver_state, ctx.telescope_state).process(image) is not None
+    assert drain(fresh_analyzer).ok

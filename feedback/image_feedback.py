@@ -4,7 +4,7 @@ import cv2
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from feedback.metrics.QualityMetric import QualityMetric, Mean, StdDev, Saturated, Sharpness, SignalToNoiseRatio
+from feedback.metrics.QualityMetric import QualityMetric, Mean, StdDev, Saturated, StarWidth, SignalToNoiseRatio
 from feedback.metrics.StarCount import StarCount
 from feedback.rules.ClassificationRule import ClassificationRule
 from feedback.rules.CapOnRule import CapOnRule
@@ -32,6 +32,7 @@ class ImagingFeedback:
     def __init__(self):
         self.metrics: Dict[str, QualityMetric] = {}
         self.rules: List[ClassificationRule] = []
+        self.star_width = StarWidth()  # measured on the original levels, unlike the metrics
         
         # Initialize with default metrics to calcuate and rules to justify feedback
         self.add_default_metrics()
@@ -48,7 +49,6 @@ class ImagingFeedback:
         self.add_metric(Mean())
         self.add_metric(StdDev())
         self.add_metric(Saturated())
-        self.add_metric(Sharpness())
         self.add_metric(SignalToNoiseRatio())
     
     def add_default_rules(self) -> None:
@@ -63,7 +63,10 @@ class ImagingFeedback:
             metrics[name] = metric.compute(image)
         return metrics
     
-    def classify(self, image: np.ndarray) -> FeedbackResult:
+    def classify(self, image: np.ndarray, solved: Optional[bool] = None) -> FeedbackResult:
+        """ solved: result of plate solving this frame, None if unknown """
+        star_width = self.star_width.compute(image)
+
         # Normalize
         if image.max() > 1.0:
             normalized_image = image / image.max()
@@ -75,10 +78,13 @@ class ImagingFeedback:
             normalized_image = cv2.resize(normalized_image, (1000, 1000), interpolation=cv2.INTER_AREA)
         
         metrics = self.compute_metrics(normalized_image)
+        metrics[self.star_width.name] = star_width
         named = {getattr(k, "value", k): float(v) for k, v in metrics.items()}
 
         # Evaluate all rules in priority order; first match wins
         for rule in self.rules:
+            if solved and rule.disproved_by_solve:
+                continue
             if rule.evaluate(metrics):
                 return FeedbackResult(rule.id, rule.message, rule.severity, named)
 

@@ -4,7 +4,7 @@ import numpy as np
 from queue import Empty, Queue
 from abc import ABC, abstractmethod
 from observation_context import SolverState, TelescopeState
-from analyzer import analyzer
+from analyzer import analyzer, Classify, Measure
 from capture.camera import Frame
 
 class Solver(ABC):
@@ -19,6 +19,7 @@ class Solver(ABC):
         return None
 
     exposed = 0.0  # when the image being solved was exposed
+    is_real = True  # False: the result says nothing about the image
     solves = 0  # successful solves (for status/tests)
 
     def process(self, image):
@@ -27,8 +28,9 @@ class Solver(ABC):
         if isinstance(image, Frame):
             image, exposed = image
         self.exposed = exposed
-        analyzer.queue.put(image)
+        analyzer.queue.put(Measure(image)) # before solving, which can take seconds when out of focus
         result = self.solve(image)
+        analyzer.queue.put(Classify(image, (result is not None) if self.is_real else None))
         if result is not None:
             coord, roll = result
             self.telescope_state.solve_result(coord, roll, exposed)

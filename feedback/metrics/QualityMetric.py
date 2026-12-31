@@ -7,7 +7,7 @@ class Metric(Enum):
     MEAN = "Mean"
     STDDEV = "StdDev"
     SATURATED = "Saturated"
-    SHARPNESS = "Sharpness"
+    STAR_WIDTH = "StarWidth"
     SNR = "SNR"
     STARCOUNT = "StarCount"
 
@@ -39,17 +39,42 @@ class Saturated(QualityMetric):
     def compute(self, image: np.ndarray) -> float:
         return np.sum(image > self.threshold) / image.size
     
-class Sharpness(QualityMetric):
+class StarWidth(QualityMetric):
+    """
+    Typical width of the brightest stars in pixels, for a frame of 512 pixels; 0 when there are too few to judge.
+    Needs the original brightness levels (0-255), not a normalized image.
+    """
+    SIZE = 512
+    BRIGHTEST = 5       # the median of these ignores the Moon or a planet
+    MIN_STARS = 3
+    MIN_AREA = 4        # smaller spots are hot pixels
+
     def __init__(self):
-        super().__init__(Metric.SHARPNESS)
+        super().__init__(Metric.STAR_WIDTH)
+
     def compute(self, image: np.ndarray) -> float:
-        sobelx = cv2.Sobel(image, cv2.CV_64F, 1, 0, ksize=3)
-        sobely = cv2.Sobel(image, cv2.CV_64F, 0, 1, ksize=3)
-        tenengrad = np.sqrt(sobelx**2 + sobely**2)
-        focus_measure = np.mean(tenengrad) # More robust
-        #laplacian = cv2.Laplacian(image, cv2.CV_64F)
-        return focus_measure
-    
+        size = self.SIZE
+        if max(image.shape) > size:
+            image = cv2.resize(image, (size, size), interpolation=cv2.INTER_AREA)
+        height, width = image.shape
+        image = image.astype(np.float32)
+        background = cv2.medianBlur(np.clip(image, 0, 255).astype(np.uint8), 5).astype(np.float32)
+        smooth = cv2.GaussianBlur(image - cv2.blur(background, (65, 65)), (0, 0), 1.0)
+        noise = 1.4826 * np.median(np.abs(smooth - np.median(smooth)))
+        found = (smooth > max(5 * noise, 1.5)).astype(np.uint8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(found)
+        spots = []
+        for i in range(1, count):
+            x, y, w, h, area = stats[i]
+            if area < self.MIN_AREA or x == 0 or y == 0 or x + w >= width or y + h >= height:
+                continue
+            values = smooth[y:y + h, x:x + w][labels[y:y + h, x:x + w] == i]
+            peak = values.max()
+            spots.append((peak, 2 * np.sqrt((values > peak / 2).sum() / np.pi)))
+        if len(spots) < self.MIN_STARS:
+            return 0.0
+        return float(np.median([w for _, w in sorted(spots, reverse=True)[:self.BRIGHTEST]]))
+
 class SignalToNoiseRatio(QualityMetric):
     def __init__(self):
         super().__init__(Metric.SNR)

@@ -131,8 +131,8 @@ def create_app(svc: Services) -> FastAPI:
                               distance_deg=float(np.degrees(haversine_dist(position["ra"], position["dec"], tg.ra, tg.dec))))
         an = svc.analyzer
         focus = None
-        if an is not None and an.fwhm_values:
-            focus = {"fwhm": float(an.fwhm_values[-1]),
+        if an is not None and (an.fwhm_values or an.background_levels):
+            focus = {"fwhm": _f(an.fwhm),
                      "min_fwhm": None if an.lowest_fwhm == float("inf") else float(an.lowest_fwhm),
                      "history": [float(v) for v in an.fwhm_values[-50:]]}
         fb, fb_age = an.get_feedback_with_age() if an is not None else (None, None)
@@ -148,7 +148,7 @@ def create_app(svc: Services) -> FastAPI:
             "position": position,
             "target": target,
             "target_pixel": None if solver.target_pixel is None else [int(v) for v in solver.target_pixel],
-            "finder_camera": {"exposure_us": _f(cam.exposure), "gain": _f(cam.gain), "has_image": cam.latest_image is not None,
+            "finder_camera": {"exposure_us": _f(cam.requested[0]), "gain": _f(cam.requested[1]), "has_image": cam.latest_image is not None,
                               "shape": None if cam.latest_image is None else list(np.shape(cam.latest_image)[:2])},
             "imaging_camera": svc.imaging.get_status(),
             "display": None if ui is None else {"enabled": ui.display_enabled, "brightness": ui.brightness,
@@ -218,13 +218,10 @@ def create_app(svc: Services) -> FastAPI:
     @app.post("/api/finder/camera")
     def finder_camera(body: FinderCameraBody):
         cam = svc.ctx.camera_state
-        exposure = body.exposure_us if body.exposure_us is not None else int(cam.exposure)
-        gain = body.gain if body.gain is not None else float(cam.gain)
+        exposure = body.exposure_us if body.exposure_us is not None else int(cam.requested[0])
+        gain = body.gain if body.gain is not None else float(cam.requested[1])
         svc.settings.update({"finder_camera": {"exposure_us": exposure, "gain": gain}})
-        if svc.finder is not None:
-            threading.Thread(target=svc.finder.configure, args=(exposure, gain), daemon=True).start()
-        else:
-            cam.exposure, cam.gain = exposure, gain
+        cam.request(exposure, gain)
         return {"exposure_us": exposure, "gain": gain}
 
     @app.post("/api/finder/capture")
@@ -510,10 +507,6 @@ def apply_settings(svc: Services, settings, partial: dict):
             svc.catalog.setup()  # rebuild topocentric observer
         except Exception as e:
             print(f"Catalog re-setup failed: {e}")
-    if "finder_camera" in partial:
-        fc = settings.finder_camera
-        if svc.finder is not None:
-            threading.Thread(target=svc.finder.configure, args=(fc.exposure_us, fc.gain), daemon=True).start()
     if "display" in partial and svc.ui is not None:
         svc.ui.set_display(settings.display.enabled, settings.display.brightness)
     mode = settings.network.mode

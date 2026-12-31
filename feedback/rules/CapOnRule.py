@@ -5,6 +5,7 @@ class CapOnRule(ClassificationRule):
     id = "cap_on"
     message = "Lens cap on?"
     severity = "error"
+    disproved_by_solve = True
 
     def __init__(self, min_bg: float = 0.01, priority: int = 110):
         super().__init__(priority)

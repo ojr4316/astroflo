@@ -17,7 +17,7 @@ from network.backend import NO_LOCAL_NETWORK, NetworkError
 from network.controller import NetworkController
 from network.fake import FakeNetwork
 from network.nmcli import NmcliNetwork, split_terse
-from observation_context import NetworkState, NetworkStatus
+from observation_context import NetworkState, NetworkStatus, ObservationContext
 
 
 # ---------- settings and state ----------
@@ -389,7 +389,7 @@ class FakeUIState:
 
 @pytest.fixture
 def screen():
-    return SettingsScreen(FakeUIState(), Input(), NetworkState())
+    return SettingsScreen(FakeUIState(), Input(), ObservationContext())
 
 
 def test_screen_toggles_both_ways(screen):
@@ -433,7 +433,7 @@ def test_screen_status(screen):
 
 
 def test_screen_back_and_navigation(screen):
-    screen.down()
+    screen.up()
     assert screen.selected == screen.BACK
     screen.select()
     assert screen.ui_state.state == ScreenState.MAIN_MENU

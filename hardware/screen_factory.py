@@ -16,7 +16,7 @@ from hardware.input import Input
 
 class ScreenFactory:
     @staticmethod
-    def build_screens(ui_state: UIState, screen_input: Input, ctx: ObservationContext, starfield: StarfieldRenderer):
+    def build_screens(ui_state: UIState, screen_input: Input, ctx: ObservationContext, starfield: StarfieldRenderer, settings=None):
         return {
             ScreenState.MAIN_MENU: MainMenu(ui_state, screen_input),
             ScreenState.INFO: InfoScreen(ui_state, screen_input, ctx.environment, ctx.telescope_state, ctx.telescope_optics, ctx.target_state, ctx.solver_state),
@@ -27,5 +27,5 @@ class ScreenFactory:
             ScreenState.TARGET_LIST: TargetList(ui_state, screen_input, ctx.environment, ctx.target_state),
             ScreenState.TARGET_SELECT: TargetSelect(ui_state, screen_input, ctx.environment, starfield.catalog, ctx.target_state),
             ScreenState.IMAGING: ImagingScreen(ui_state, screen_input, ctx),
-            ScreenState.SETTINGS: SettingsScreen(ui_state, screen_input, ctx.network_state),
+            ScreenState.SETTINGS: SettingsScreen(ui_state, screen_input, ctx, settings),
         }

@@ -56,7 +56,7 @@ class InfoScreen(Screen):
             f"APT: {self.telescope_optics.aperture}mm FL: {self.telescope_optics.focal_length}mm",
         ]
 
-        screen_text.append(f"FWHM: {analyzer.fwhm_values[-1] if analyzer.fwhm_values else 100.0:.2f}")
+        screen_text.append(f"FWHM: {analyzer.fwhm_text()}")
         screen_text.append(f"BG+NOISE: {analyzer.background_levels[-1] if analyzer.background_levels else 100.0:.2f}+{analyzer.noise_levels[-1] if analyzer.noise_levels else 100.0:.2f}")
 
         return render_many_text(screen_text)

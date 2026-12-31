@@ -28,10 +28,41 @@ rochesterElevation = 150
 @dataclass
 class CameraState:
     enabled: bool = False
-    exposure: float = 600_000 # microseconds
+    exposure: float = 600_000 # microseconds, in use by the camera
     gain: float = 16.0
     latest_image: Image = None
     fake_image_test: bool = False
+    _requested: tuple = None    # (exposure, gain) last asked for
+    _pending: bool = False      # not taken by the capture thread yet
+    _configuring: bool = False
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def requested(self) -> tuple:
+        """ (exposure, gain) last asked for: what the user interfaces show """
+        return self._requested or (self.exposure, self.gain)
+
+    @property
+    def applying(self) -> bool:
+        return self._pending or self._configuring
+
+    def request(self, exposure: float, gain: float):
+        """ Ask for new values. The capture thread applies the newest ones before its next frame. """
+        with self._lock:
+            if self._requested != (exposure, gain):
+                self._requested = (exposure, gain)
+                self._pending = True
+
+    def take_request(self):
+        """ For the capture thread: the values to configure or None. Call request_done() afterwards. """
+        with self._lock:
+            if not self._pending:
+                return None
+            self._pending, self._configuring = False, True
+            return self._requested
+
+    def request_done(self):
+        self._configuring = False
 
 @dataclass
 class ImagingState:
@@ -290,8 +321,7 @@ class ObservationContext:
             self.telescope_optics.eyepiece_fov = o.eyepiece_fov
             self.telescope_optics.zoom = o.zoom
 
-            self.camera_state.exposure = settings.finder_camera.exposure_us
-            self.camera_state.gain = settings.finder_camera.gain
+            self.camera_state.request(settings.finder_camera.exposure_us, settings.finder_camera.gain)
             self.camera_state.fake_image_test = settings.finder_camera.fake_image_test
             self.solver_state.fov = settings.solver.fov
             self.telescope_state.logging = settings.integrations.coordinate_logging

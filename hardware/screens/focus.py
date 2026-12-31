@@ -28,11 +28,10 @@ class FocusScreen(Screen):
         if self.camera_state.latest_image is None:
             return render_many_text(["Waiting for first image..."])
 
-        fwhm = analyzer.fwhm_values[-1] if analyzer.fwhm_values else 100.0
-        min_fwhm = analyzer.lowest_fwhm if analyzer.lowest_fwhm != float('inf') else 100.0
+        best = f"{analyzer.lowest_fwhm:.1f}" if analyzer.fwhm_values else "-"
 
         latest_image = Image.fromarray(self.camera_state.latest_image)
-        pixel, value = analyzer.find_brightest(np.array(latest_image))
+        pixel, value = analyzer.find_brightest(analyzer.without_sky(latest_image.convert("L")))
         
         # Render small area around the brightest pixel
         half_size = 40
@@ -47,5 +46,5 @@ class FocusScreen(Screen):
 
         return render_image_with_caption(
             cropped_image,
-            f"FWHM: {fwhm:.2f}", f"Min FWHM found: {min_fwhm:.2f}"
+            f"FWHM: {analyzer.fwhm_text()}", f"Min FWHM found: {best}"
         )

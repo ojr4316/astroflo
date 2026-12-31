@@ -40,8 +40,6 @@ class RPiCamera(Camera):
         return frame
 
     def configure(self, goal_exposure, goal_gain=2, max_attempts=10):
-        super().configure(goal_exposure, goal_gain)
-
         currently_on = self.running
         if not currently_on:
             self.picam2.start()
@@ -75,6 +73,7 @@ class RPiCamera(Camera):
             actual_gain = self.last_metadata.get("AnalogueGain", 0)
             print(f"Attempt {attempts + 1}: Actual Exposure: {actual_exp}/{goal_exposure}, Actual Gain: {actual_gain}/{goal_gain}")
             attempts += 1
+        super().configure(actual_exp or goal_exposure, actual_gain or goal_gain) # what the camera really uses
         if not currently_on:
             self.picam2.stop()
         

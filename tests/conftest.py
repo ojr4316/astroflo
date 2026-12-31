@@ -110,6 +110,7 @@ def sim_ui(catalog, monkeypatch, tmp_path):
     from hardware.state import UIState
     from hardware.ui import UIManager
     from hardware.virtual_display import VirtualDisplay
+    from config import SettingsStore
     from observation_context import ObservationContext
 
     monkeypatch.setattr(UIState, "debounce_s", 0)
@@ -118,7 +119,8 @@ def sim_ui(catalog, monkeypatch, tmp_path):
     starfield = StarfieldRenderer(catalog=catalog, telescope_state=ctx.telescope_state,
                                   telescope_optics=ctx.telescope_optics, target_state=ctx.target_state)
     display = VirtualDisplay(snapshot_dir=str(tmp_path / "snapshots"), snapshot_interval_s=0)
-    ui = UIManager(ctx, starfield, display=display, buttons=SimInput())
+    ui = UIManager(ctx, starfield, display=display, buttons=SimInput(),
+                   settings=SettingsStore(str(tmp_path / "settings.json"), legacy_path=None))
     yield ui
     ui.stop()
     from hardware import renderer

@@ -6,6 +6,8 @@ class ClassificationRule(ABC):
     id: str = "unknown"
     message: str = ""
     severity: str = "warning"
+    # Solving a frame proves that sharp stars are visible: such a rule is skipped then
+    disproved_by_solve: bool = False
 
     def __init__(self, priority: int = 0):
         self.priority = priority

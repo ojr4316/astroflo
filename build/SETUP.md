@@ -33,6 +33,11 @@ sudo apt install avahi-daemon   # optional: http://rpi.local:8080
 ```
 Join the `Astroflo` Wi-Fi and open `http://10.42.0.1:8080`. The server starts with `main.py`; port/host are under Settings → web (restart to apply).
 
+**Finder camera on the device**: main menu → Settings, select Exposure or Gain with up/down and change it with
+left/right. The screen shows when the change is applied and how long ago the last solve was. Raise the exposure (then the gain) when
+stars are too faint to solve; lower them when "Over-exposed" shows, and the exposure when stars trail. The web UI has the same
+settings with a wider range (Live tab).
+
 **Switching Wi-Fi on the device**: main menu → Settings → `Wi-Fi: Hotspot / Local`. The screen shows the
 network and web address. The mode is saved and applied at every start; until you pick one, astroflo leaves
 the network alone. (Also in the web settings under network → mode; your browser may be disconnected.)

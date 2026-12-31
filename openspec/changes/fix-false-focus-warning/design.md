@@ -12,7 +12,7 @@
 
 **Non-Goals:**
 - Correcting the shared normalisation for the other rules. `image_overexposed.jpg` (uniform 201) depends on it.
-- The Focus screen's FWHM. It reads 0 for all sharp test images because it averages over rows, and stops changing after 100 frames because the oldest values are kept. That deserves its own change; the new star width could replace it.
+- The Focus screen's FWHM. It reads 0 for all sharp test images because it averages over rows, and stops changing after 100 frames because the oldest values are kept. That is fixed separately in `fix-fwhm-measurement`.
 
 ## Decisions
 

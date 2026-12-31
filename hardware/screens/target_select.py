@@ -65,7 +65,8 @@ class TargetSelect(Screen):
             self.options[self.selected_y]['DEdeg'],
             self.options[self.selected_y]['Name'],
             self.options[self.selected_y].get('kind'),
-            self.options[self.selected_y].get('moving', False)
+            self.options[self.selected_y].get('moving', False),
+            self.options[self.selected_y].get('Vmag')
         )
         self.ui_state.change_screen(ScreenState.NAVIGATE)
 

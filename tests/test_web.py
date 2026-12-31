@@ -287,3 +287,17 @@ def test_finder_exposure_is_saved_and_requested(env):
     cam.request(300_000, 2)  # changed on the device
     assert client.get("/api/state").json()["finder_camera"]["exposure_us"] == 300_000
     assert threading.active_count() <= threads
+
+
+def test_target_magnitude(env):
+    client, svc = env
+    target = svc.ctx.target_state
+    client.post("/api/target", json={"name": "Vega"})
+    assert target.mag == 0.03
+    client.get("/api/targets", params={"type": "solar"})
+    client.post("/api/target", json={"name": "JUPITER", "ra": 100.01, "dec": 22.0})    # as the page does
+    assert (target.kind, target.mag) == ("planet", -2.5)
+    client.post("/api/target", json={"name": "Vega", "ra": 10.0, "dec": 5.0})          # some other place
+    assert target.mag is None
+    client.post("/api/target", json={"ra": 10.0, "dec": 5.0})
+    assert target.mag is None

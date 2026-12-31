@@ -100,10 +100,11 @@ on all other screens.
 | Warning | Imaging screen | Other screens |
 |---|---|---|
 | `Out of focus` | The selected star is wider than 10" | The finder's stars are too wide, and it can't solve |
-| `Blocked or cap on?` | Black for 5 seconds although a star, planet or the Moon should be in the picture | The finder's picture is black |
+| `Blocked or cap on?` | Black for 5 seconds although the Moon, a planet or a star of magnitude 4 or brighter should be in the picture | The finder's picture is black |
 
 To check the imaging camera's focus, select a bright star and focus until the warning is gone, then go by eye. Planets, the Moon, clusters
-and galaxies never cause this warning. A black picture can also come from strong defocus, clouds or a wrong calibration.
+and galaxies never cause this warning. For the Pleiades, focus on Alcyone: the cluster is almost 2 degrees wide, so only one or two of
+its stars fit in the picture. Fainter targets show `Not seen: may be too faint` instead of `Blocked or cap on?`. A black picture can also come from strong defocus, clouds or a wrong calibration.
 If the directions stop because of the finder camera, the message on the Imaging screen starts with `Finder:`.
 
 Profiles (Moon, Planet, Star, Cluster, Galaxy) follow the target; changes you make end when you pick another one.

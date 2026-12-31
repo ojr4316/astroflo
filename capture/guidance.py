@@ -13,7 +13,9 @@ MAX_SOLVE_AGE_S = 10.0
 CENTRED_DEG = 1.0 / 60
 SEEN_NEAR_DEG = 0.5          # a detected object this close to the predicted position is taken as the target
 SEEN_NEAR_CALIBRATED_DEG = 0.1
+SEEN_NEAR_FAINT_DEG = 2 / 60  # clusters and galaxies: any star in their field can look extended out of focus
 NOTHING_SEEN_S = 5.0
+BRIGHT_MAG = 4.0             # targets up to this one are visible for certain, also in haze or slightly defocused
 
 
 @dataclass(frozen=True)
@@ -86,13 +88,17 @@ def is_target(ctx: ObservationContext, detection) -> bool:
     offset = predicted_offset(ctx, detection.time)
     if offset is None:
         return False
-    if ctx.imaging_state.profile in FAINT_PROFILES and not (detection.extended or detection.large):
+    faint = ctx.imaging_state.profile in FAINT_PROFILES
+    if faint and not (detection.extended or detection.large):
         return False
     c = valid_calibration(ctx)
     if c is None or detection.large:
         return math.hypot(*offset) <= SEEN_NEAR_DEG
+    if faint and ctx.telescope_state.pointing.fix.speed > 0:
+        return False      # the prediction lags behind, and trails make stars look extended
     seen = c.sensor_to_finder(*pixel_to_sensor(detection.x, detection.y, ctx.telescope_optics.focal_length))
-    return math.hypot(seen[0] - offset[0], seen[1] - offset[1]) <= SEEN_NEAR_CALIBRATED_DEG
+    near = SEEN_NEAR_FAINT_DEG if faint else SEEN_NEAR_CALIBRATED_DEG
+    return math.hypot(seen[0] - offset[0], seen[1] - offset[1]) <= near
 
 
 def target_in_field(ctx: ObservationContext, now: Optional[float] = None, detection=None) -> bool:
@@ -135,10 +141,16 @@ def guidance(ctx: ObservationContext, now: Optional[float] = None) -> Optional[G
     return Guidance(offset[0], offset[1], c is not None, measured, solve_age(ctx, now), target_in_field(ctx, now, d))
 
 
-def bright_target(ctx: ObservationContext) -> bool:
-    """ Is the target visible in a single frame? Clusters and galaxies are not. """
+def compact_target(ctx: ObservationContext) -> bool:
+    """ Should the target show in a single frame? Clusters and galaxies don't. """
     return (ctx.imaging_state.profile not in FAINT_PROFILES
             and profile_for(ctx.target_state.kind).name not in FAINT_PROFILES)
+
+
+def bright_target(ctx: ObservationContext) -> bool:
+    """ Is the target visible in a single frame for certain? """
+    target = ctx.target_state
+    return compact_target(ctx) and (target.kind == "moon" or target.mag is not None and target.mag <= BRIGHT_MAG)
 
 
 def advice(ctx: ObservationContext, g: Optional[Guidance], now: Optional[float] = None, finder=None) -> str:
@@ -164,8 +176,11 @@ def advice(ctx: ObservationContext, g: Optional[Guidance], now: Optional[float] 
     faint = s.profile in FAINT_PROFILES
     if not seen and not inside:
         return "Target outside field: follow arrows"
-    if not seen and not s.black and bright_target(ctx) and now - max(s.live_since, s.last_seen) >= NOTHING_SEEN_S:
-        return "Not seen: check calibration, focus" if g.calibrated else "Not seen: center it, check focus"
+    if not seen and compact_target(ctx) and now - max(s.live_since, s.last_seen) >= NOTHING_SEEN_S:
+        if not bright_target(ctx):
+            return "Not seen: may be too faint"
+        if not s.black:       # black: the warning strip says it
+            return "Not seen: check calibration, focus" if g.calibrated else "Not seen: center it, check focus"
     if not g.calibrated:
         stacking = faint if s.stack_override is None else s.stack_override
         return "Stacking needs calibration" if stacking else "Approximate: calibrate on a star"

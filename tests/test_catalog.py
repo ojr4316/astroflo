@@ -1,6 +1,8 @@
 """ Star catalog with and without the (optional) ephemeris data files """
 import os
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from astronomy import catalog as catalog_mod
@@ -86,3 +88,57 @@ def test_target_lists_carry_the_kind(monkeypatch, stars, tmp_path):
         "SATURN": {"RAdeg": 1.0, "DEdeg": 2.0, "kind": "planet"}, "MOON": {"RAdeg": 1.0, "DEdeg": 2.0, "kind": "moon"}})
     assert {t["Name"]: (t["kind"], t["moving"]) for t in cat.get_solar_system()} == {
         "SATURN": ("planet", True), "MOON": ("moon", True)}
+
+
+def test_every_messier_object_has_a_position(star_table):
+    names = np.char.strip(star_table["TYC"].astype(str))
+    for i in range(1, 111):
+        row, = np.flatnonzero(names == f"M{i}")
+        ra, dec = star_table["RAdeg"][row], star_table["DEdeg"][row]
+        assert not np.ma.is_masked(ra) and 0 <= ra < 360 and not np.ma.is_masked(dec) and abs(dec) <= 90, f"M{i}"
+    for name, position in (("M45", (56.75, 24.117)), ("M40", (185.55, 58.083)), ("M102", (226.623, 55.763))):
+        row, = np.flatnonzero(names == name)
+        assert (star_table["RAdeg"][row], star_table["DEdeg"][row]) == position
+
+
+def test_pleiades_on_the_device_and_in_the_web(sim_ui, catalog, tmp_path):
+    from fastapi.testclient import TestClient
+    from capture.capture_store import CaptureStore
+    from capture.remote_imaging import ImagingController
+    from config import SettingsStore
+    from hardware.state import ScreenState
+    from observation_context import CatalogType
+    from web.server import Services, create_app
+    catalog.env.min_visible_altitude = -91     # as if all of it were up
+    target = sim_ui.context.target_state
+    target.catalog_filter = CatalogType.DSOS
+    sim_ui.set_screen(ScreenState.TARGET_SELECT)
+    screen = sim_ui.current_screen()
+    screen.build_options()
+    screen.selected_y = [o["Name"] for o in screen.options].index("Pleiades")
+    screen.select()
+    assert (target.name, target.kind, target.mag) == ("Pleiades", "cluster", 1.0)
+    assert (target.ra, target.dec) == pytest.approx((56.75, 24.12), abs=0.01)
+
+    target.set_target(None, None, "")
+    client = TestClient(create_app(Services(
+        ctx=sim_ui.context, settings=SettingsStore(str(tmp_path / "s.json"), legacy_path=None), catalog=catalog,
+        store=CaptureStore(str(tmp_path / "c")), imaging=ImagingController(lambda *a: None))))
+    item, = client.get("/api/targets", params={"type": "dsos", "mag": 15, "q": "pleiades"}).json()["items"]
+    assert client.post("/api/target", json={k: item[k] for k in ("name", "ra", "dec")}).status_code == 200
+    assert (target.name, target.kind, target.mag) == ("Pleiades", "cluster", 1.0)
+
+
+def test_target_set_at_start(star_table):
+    import main
+    from observation_context import TargetState
+    target = TargetState()
+    rows = star_table[np.char.strip(star_table["TYC"].astype(str)) == "M45"]
+    main.try_set_target(SimpleNamespace(search_by_name=lambda *a: rows), target, "Pleiades")
+    assert (target.kind, target.mag) == ("cluster", 1.0)
+    jupiter = {"Name": "JUPITER", "RAdeg": 1.0, "DEdeg": 2.0, "Vmag": -2.5, "kind": "planet"}
+    main.try_set_planet(SimpleNamespace(get_current_position=lambda name: jupiter), target, "JUPITER")
+    assert (target.kind, target.mag, target.moving) == ("planet", -2.5, True)
+    for unknown in (None, np.ma.masked, float("nan")):
+        target.set_target(1.0, 2.0, "x", mag=unknown)
+        assert target.mag is None

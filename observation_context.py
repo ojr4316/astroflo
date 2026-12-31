@@ -258,19 +258,23 @@ class TargetState:
     dec: float = None
     catalog_filter: CatalogType = CatalogType.STARS
     kind: str = "star"      # moon, planet, star, cluster, galaxy or nebula
+    mag: float = None       # None: unknown
     moving: bool = False    # solar-system object: position changes (see refresh)
     revision: int = 0       # changes when a different target is selected
 
     def has_target(self):
         return self.ra is not None and self.dec is not None
 
-    def set_target(self, ra: float, dec: float, name: str = None, kind: str = None, moving: bool = False):
+    def set_target(self, ra: float, dec: float, name: str = None, kind: str = None, moving: bool = False,
+                   mag: float = None):
         same = name == self.name and (moving or (ra, dec) == (self.ra, self.dec))
         self.ra = ra
         self.dec = dec
         self.name = name
         self.kind = kind or "star"
         self.moving = bool(moving)
+        known = mag is not None and not np.ma.is_masked(mag) and np.isfinite(mag)
+        self.mag = float(mag) if known else None
         if not same:
             self.revision += 1
 

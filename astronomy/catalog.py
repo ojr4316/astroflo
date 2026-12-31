@@ -24,6 +24,8 @@ _MESSIER = {
                94, 95, 96, 98, 99, 100, 101, 102, 104, 105, 106, 108, 109, 110),
     "star": (40,),  # double star
 }
+# Positions (RA, Dec in degrees) that are empty in tyc.fits
+MISSING_POSITIONS = {"M40": (185.55, 58.083), "M45": (56.75, 24.117), "M102": (226.623, 55.763)}  # M102: NGC 5866
 MESSIER_KINDS = {f"M{n}": kind for kind, numbers in _MESSIER.items() for n in numbers}
 
 def solar_kind(name: str) -> str:
@@ -33,6 +35,14 @@ def solar_kind(name: str) -> str:
 
 def kind_of_row(row) -> str:
     return MESSIER_KINDS.get(str(row['TYC']).strip(), "star")
+
+def fill_missing_positions(stars):
+    names = np.char.strip(stars['TYC'].astype(str))
+    for name, (ra, dec) in MISSING_POSITIONS.items():
+        for row in np.flatnonzero(names == name):
+            if not (np.ma.is_masked(stars['RAdeg'][row]) or np.isnan(stars['RAdeg'][row])):
+                continue
+            stars['RAdeg'][row], stars['DEdeg'][row] = ra, dec
 
 def alphabetical(targets):
     targets.sort(key=lambda x: str(x['Name']).upper() if x['Name'] is not None else 'ZZZZZ')
@@ -72,6 +82,7 @@ def load_stars():
         print("Loading Tycho catalog...", end=' ')
         start = time.time()
         stars = Table.read(catalog_file)
+        fill_missing_positions(stars)
         print(f"Done in {time.time() - start:.2f} seconds")
         return stars
     except Exception as e:

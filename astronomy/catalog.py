@@ -4,6 +4,7 @@ import numpy as np
 from utils import BASE_DIR, is_within_radius, radec_to_altaz
 from astropy.table import Table
 from skyfield.api import load_file
+from astronomy.ngc_clusters import ngc_targets
 from observation_context import Environment
 from skyfield.positionlib import ICRF
 
@@ -123,7 +124,13 @@ class Catalog:
         self.topocentric = (self.earth + self.env.skyfield_location) if self.has_ephemeris else None
         self.planet_cache = {}
         self.cache_time = None
-        self.messier_names = None
+        messier = np.char.startswith(self.stars['TYC'].astype(str), 'M') if len(self.stars) > 0 else []
+        self.messier = self.stars[messier] if len(messier) > 0 else []    # searching a million rows takes a while: do it once
+        self.ngc_clusters = ngc_targets()
+        self.dso_kinds = {t['Name'].lower(): t['kind'] for t in self.ngc_clusters}
+        for row in self.messier:
+            for alias in (row['TYC'], row['Name']):
+                self.dso_kinds[str(alias).strip().lower()] = kind_of_row(row)
         self.cache_duration = 3
 
     def search_by_name(self, n: str, clean: bool = True): # only for dsos
@@ -141,7 +148,9 @@ class Catalog:
         star_results = star_results[star_results['Vmag'] <= mag_limit]
 
         planets_in_fov = self.get_planets_in_fov(ra, dec, radius)
-        return self.build_targets(star_results, planets_in_fov)
+        clusters = [t for t in self.ngc_clusters if t['Vmag'] <= mag_limit
+                    and is_within_radius(ra, dec, t['RAdeg'], t['DEdeg'], radius)]
+        return self.build_targets(star_results, clusters + planets_in_fov)
     
     def build_targets(self, stars, ephem):
         combined = []
@@ -233,13 +242,8 @@ class Catalog:
         key = (name or "").strip().lower()
         if key.upper() in PLANET_NAMES:
             return solar_kind(key), True
-        if self.messier_names is None:  # searching a million rows takes a while: do it once
-            self.messier_names = {}
-            for row in self.stars[np.char.startswith(self.stars['TYC'].astype(str), 'M')]:
-                for alias in (row['TYC'], row['Name']):
-                    self.messier_names[str(alias).strip().lower()] = kind_of_row(row)
-        if key in self.messier_names and key != "--":
-            return self.messier_names[key], False
+        if key in self.dso_kinds and key != "--":
+            return self.dso_kinds[key], False
         if self.has_ephemeris and self.asteroids is not None:
             if any(n and clean(n) == key for n in self.asteroids.names().values()):
                 return "star", True
@@ -311,9 +315,10 @@ class Catalog:
         return alphabetical(targets)
     
     def get_dsos(self, mag_limit=15):
-        tycho = self.stars
-        dsos = tycho[(tycho['Vmag'] <= mag_limit) & (np.char.startswith(tycho['TYC'].astype(str), 'M'))]
-        targets = self.build_targets(dsos, [])
+        dsos = self.messier[self.messier['Vmag'] <= mag_limit] if len(self.messier) > 0 else []
+        targets = self.build_targets(dsos, [dict(t) for t in self.ngc_clusters if t['Vmag'] <= mag_limit])
+        if not targets:
+            return []
         ra_values = [target['RAdeg'] for target in targets]
         dec_values = [target['DEdeg'] for target in targets]
         alts, azs = radec_to_altaz(ra_values, dec_values, self.env.astropy_time(), self.env.astropy_location)

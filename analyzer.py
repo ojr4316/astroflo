@@ -20,6 +20,7 @@ class Analyzer:
     def __init__(self):
         self.enabled = True
         self.queue = Queue()
+        self.running = True
 
         self.background_levels = []
         self.noise_levels = []
@@ -157,7 +158,14 @@ class Analyzer:
             self.add_image(image)
 
     def process(self):
-        while True:
-            self.handle(self.queue.get(block=True))
+        while self.running:
+            job = self.queue.get(block=True)
+            if job is not None and self.running:
+                self.handle(job)
+
+    def stop(self):
+        """ End process(): a thread still working on an image while Python shuts down crashes the process """
+        self.running = False
+        self.queue.put(None)  # wake it up
 
 analyzer = Analyzer()

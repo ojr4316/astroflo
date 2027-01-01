@@ -177,6 +177,7 @@ def main(argv=None) -> int:
         if imaging is not None:
             imaging.stop()
         network.stop()
+        analyzer.stop()
         join_deadline = time.monotonic() + 3.0  # daemon threads still blocked after this die with the process
         for thread in threads:
             thread.join(timeout=max(0.0, join_deadline - time.monotonic()))

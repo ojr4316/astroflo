@@ -78,27 +78,33 @@ def test_failed_solve_keeps_previous_position():
 
 
 def test_slow_solver_uses_newest_frame():
+    """ Three frames arrive during each solve; in lockstep, so that a slow machine doesn't matter """
     ctx = ObservationContext()
     stop, queue, solved = threading.Event(), Queue(), []
+    solving, finish = threading.Semaphore(0), threading.Semaphore(0)
 
     class Slow(FakeSolver):
         def solve(self, image):
             solved.append((int(image[0, 0, 0]), queue.qsize()))
-            stop.wait(0.09)
+            solving.release()
+            assert finish.acquire(timeout=10)
             return super().solve(image)
 
     solver = Slow(ctx.solver_state, ctx.telescope_state, delay_s=0)
     thread = threading.Thread(target=solver.solver, args=(queue, stop), daemon=True)
     thread.start()
-    for i in range(30):  # three times faster than solving
+    for i in range(31):
         queue.put(Frame(np.full((2, 2, 3), i, np.uint8), 1000.0 + i))
-        stop.wait(0.03)
-    stop.wait(0.2)
+        if i % 3 == 0:
+            if i > 0:
+                finish.release()
+            assert solving.acquire(timeout=10)
     stop.set()
-    thread.join(timeout=2)
-    assert [n for _, n in solved] == [0] * len(solved)  # nothing newer was waiting
-    assert solved[-1][0] == 29 and len(solved) < 20
-    assert ctx.solver_state.last_solved == 1029.0  # exposure time, not solve time
+    finish.release()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert solved == [(i, 0) for i in range(0, 31, 3)]  # always the newest, with nothing newer waiting
+    assert ctx.solver_state.last_solved == 1030.0  # exposure time, not solve time
 
 
 def test_capturer_stamps_middle_of_exposure():

@@ -79,7 +79,7 @@ class RecordingNetwork(FakeNetwork):
 
     def join_local(self, deadline):
         self.calls.append("local")
-        assert 0 < deadline - time.monotonic() <= 60
+        assert 0 < deadline - time.monotonic() < 60.001     # rounding
         super().join_local(deadline)
 
 
